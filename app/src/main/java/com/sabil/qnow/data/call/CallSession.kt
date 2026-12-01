@@ -40,6 +40,9 @@ class CallSession(
     private val _phase = MutableStateFlow(CallPhase.STARTING)
     val phase: StateFlow<CallPhase> = _phase
     val callId = MutableStateFlow<String?>(null)
+    /** Shop side: the customer's phone confirmed it is ringing. */
+    private val _reached = MutableStateFlow(false)
+    val reached: StateFlow<Boolean> = _reached
 
     private var factory: PeerConnectionFactory? = null
     private var pc: PeerConnection? = null
@@ -107,6 +110,7 @@ class CallSession(
             launch { repo.observeCandidates(id, fromCaller = false).collect(::addRemote) }
             launch {
                 repo.observeCall(id).collect { c ->
+                    if (c?.reachedPhone == true) _reached.value = true
                     when (c?.status) {
                         CallStatus.ACCEPTED -> if (pc?.remoteDescription == null && c.answer != null) {
                             _phase.value = CallPhase.CONNECTING

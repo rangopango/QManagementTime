@@ -81,7 +81,10 @@ class IncomingCallWatcher @Inject constructor(
         firstSeen.keys.retainAll(all.map { it.id }.toSet())
         val ids = calls.map { it.id }.toSet()
         (ringing - ids).forEach { IncomingCallAlert.cancel(context, it) }
-        calls.filter { it.id !in ringing }.forEach { IncomingCallAlert.show(context, it) }
+        calls.filter { it.id !in ringing }.forEach {
+            IncomingCallAlert.show(context, it)
+            scope.launch { repo.markRinging(it.id) }
+        }
         if (ids.isEmpty()) IncomingRinger.stop() else IncomingRinger.start(context)
         ringing.clear(); ringing += ids
     }

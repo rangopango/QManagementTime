@@ -374,7 +374,8 @@ service cloud.firestore {
         && isShortString(data().shopName, 80) && isShortString(data().customerLabel, 40)
         && data().createdAt == request.time;
       allow update: if party()
-        && onlyChanged(['answer', 'status', 'endedAt'])
+        && onlyChanged(['answer', 'status', 'endedAt', 'ringingAt'])
+        && (!changed('ringingAt') || data().ringingAt == request.time)
         && data().status in ['RINGING', 'ACCEPTED', 'ENDED', 'DECLINED', 'MISSED']
         && (!changed('answer') || isShortString(data().answer, 20000));
       allow delete: if false;

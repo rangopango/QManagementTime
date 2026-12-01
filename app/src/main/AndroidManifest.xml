@@ -18,6 +18,8 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- In-app updates: QNow downloads its new version and opens Android's installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Lets a customer keep QNow running while they hold a token, so shop calls and alerts get through. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Lets QNow hand a photo to the Gemini app for 'Try with Gemini'. -->
     <queries>

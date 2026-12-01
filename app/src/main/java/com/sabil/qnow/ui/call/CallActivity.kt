@@ -119,6 +119,10 @@ class CallActivity : ComponentActivity() {
         setContent {
             QNowTheme {
                 val phase by session.phase.collectAsStateWithLifecycle()
+                val reached by session.reached.collectAsStateWithLifecycle()
+                // Shop side: if the customer's phone hasn't rung after a few seconds, say so.
+                var waitedLong by remember { mutableStateOf(false) }
+                LaunchedEffect(phase) { if (phase == CallPhase.RINGING) { delay(8_000); waitedLong = true } }
                 var answered by remember { mutableStateOf(isCaller || intent.getBooleanExtra(EXTRA_AUTO_ANSWER, false)) }
                 var started by remember { mutableStateOf(false) }
                 var muted by remember { mutableStateOf(false) }
@@ -161,6 +165,7 @@ class CallActivity : ComponentActivity() {
 
                 CallScreen(
                     isCaller = isCaller, title = title, number = number, phase = phase, answered = answered,
+                    reached = reached, notReached = isCaller && phase == CallPhase.RINGING && !reached && waitedLong,
                     muted = muted, speaker = speaker,
                     onAnswer = { answered = true },
                     onDecline = { stopRinging(); session.hangUp(CallStatus.DECLINED); if (!started) { declineCall(vm.repo, incomingId); finish() } },
@@ -256,6 +261,7 @@ private fun declineCall(repo: CallRepository, callId: String?) {
 @Composable
 private fun CallScreen(
     isCaller: Boolean, title: String, number: Int, phase: CallPhase, answered: Boolean,
+    reached: Boolean, notReached: Boolean,
     muted: Boolean, speaker: Boolean,
     onAnswer: () -> Unit, onDecline: () -> Unit, onHangUp: () -> Unit, onMute: () -> Unit, onSpeaker: () -> Unit,
 ) {
@@ -264,6 +270,7 @@ private fun CallScreen(
     val status = when {
         !answered -> "is calling you about token #$number"
         phase == CallPhase.STARTING || phase == CallPhase.CONNECTING -> "Connecting…"
+        phase == CallPhase.RINGING && isCaller && !reached -> "Calling…"
         phase == CallPhase.RINGING -> "Ringing…"
         phase == CallPhase.CONNECTED -> "%d:%02d".format(seconds / 60, seconds % 60)
         phase == CallPhase.FAILED -> "Couldn't connect"
@@ -281,6 +288,21 @@ private fun CallScreen(
             Spacer(Modifier.height(12.dp))
             Text(status, color = Color.White.copy(alpha = 0.85f), fontSize = 20.sp, textAlign = TextAlign.Center)
             Text("QNow call · your phone number stays private", color = Color.White.copy(alpha = 0.45f), fontSize = 14.sp)
+            if (notReached) {
+                // The customer's phone hasn't confirmed ringing: QNow is probably closed or old there.
+                Spacer(Modifier.height(20.dp))
+                Row(
+                    Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(Color(0xFFFFA000).copy(alpha = 0.22f)).padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("📵", fontSize = 28.sp)
+                    Spacer(Modifier.size(10.dp))
+                    Text(
+                        "Their phone isn't ringing yet. QNow may be closed or out of date on their phone, or it has no internet.",
+                        color = Color.White, fontSize = 15.sp,
+                    )
+                }
+            }
             Spacer(Modifier.weight(1f))
             if (!answered) {
                 Row(horizontalArrangement = Arrangement.spacedBy(72.dp)) {

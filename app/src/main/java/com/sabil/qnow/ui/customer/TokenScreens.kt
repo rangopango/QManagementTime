@@ -222,6 +222,7 @@ fun TokenScreen(
                             )
                         }
                     }
+                    KeepRunningCard()
                     WhatsAppCard(vm, live.business.name, token.number)
                 }
                 if (!later) LiveQueueCard(live, highlight = token.number.takeIf { !token.isBooking }, myTokenId = token.id)
@@ -392,6 +393,46 @@ fun MyTokensScreen(onToken: (String, String) -> Unit, onFind: () -> Unit, vm: My
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Many phones close apps in the background to save battery; then the shop's call can't ring.
+ * Shown only until the customer allows QNow to keep running (one tap, asked by Android itself).
+ */
+@android.annotation.SuppressLint("BatteryLife")
+@Composable
+private fun KeepRunningCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val power = remember { context.getSystemService(android.os.PowerManager::class.java) }
+    var allowed by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(context.packageName)) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        allowed = power.isIgnoringBatteryOptimizations(context.packageName)
+    }
+    if (allowed) return
+    QCard(Modifier.fillMaxWidth(), color = Color(0xFFFFF3E0)) {
+        Row(Modifier.padding(Space.lg), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFFFFA000)), contentAlignment = Alignment.Center) {
+                Text("🔋", style = MaterialTheme.typography.titleLarge)
+            }
+            Spacer(Modifier.width(Space.md))
+            Text(
+                "So the shop's calls can ring, let QNow keep running in the background.",
+                style = MaterialTheme.typography.bodyMedium, color = Color(0xFF5D4037), modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(Space.sm))
+            androidx.compose.material3.Button(
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                                .setData(android.net.Uri.parse("package:${context.packageName}")),
+                        )
+                    }
+                },
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF43A047), contentColor = Color.White),
+            ) { Text("Allow") }
         }
     }
 }

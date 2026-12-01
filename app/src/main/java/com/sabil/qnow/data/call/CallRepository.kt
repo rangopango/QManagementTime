@@ -30,6 +30,8 @@ data class CallInfo(
     val offer: String?,
     val answer: String?,
     val createdAtMillis: Long,
+    /** The customer's phone confirmed it is ringing. */
+    val reachedPhone: Boolean = false,
 )
 
 data class Candidate(val sdpMid: String?, val sdpMLineIndex: Int, val sdp: String)
@@ -69,6 +71,11 @@ class CallRepository @Inject constructor(
 
     suspend fun answer(callId: String, answerSdp: String) {
         calls().document(callId).update(mapOf("answer" to answerSdp, "status" to CallStatus.ACCEPTED.name)).await()
+    }
+
+    /** The customer's phone is ringing: tells the shop the call got through. */
+    suspend fun markRinging(callId: String) {
+        runCatching { calls().document(callId).update("ringingAt", FieldValue.serverTimestamp()).await() }
     }
 
     suspend fun setStatus(callId: String, status: CallStatus) {
@@ -128,6 +135,7 @@ class CallRepository @Inject constructor(
             offer = d.getString("offer"),
             answer = d.getString("answer"),
             createdAtMillis = d.getTimestamp("createdAt")?.toDate()?.time ?: System.currentTimeMillis(),
+            reachedPhone = d.contains("ringingAt"),
         )
     }
 }

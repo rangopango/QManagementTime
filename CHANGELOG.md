@@ -2,6 +2,13 @@
 
 All notable changes to this project. Newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## [QNow 2.2.2] — 2026-12-01
+
+### Added
+- Shops get a notification for every new customer booking: 🎟️ a token for now, or 📅 a time for later (walk-ins they add themselves don't ring)
+- The shop's call screen shows "Calling…" until the customer's phone really rings, and warns when it doesn't ring (QNow closed, out of date or offline there)
+- Customers see a 🔋 Allow card on their token screen, so their phone doesn't close QNow and calls can ring
+
 ## [QNow 2.2.1] — 2026-12-01
 
 ### Added

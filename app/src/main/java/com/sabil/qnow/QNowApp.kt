@@ -12,6 +12,7 @@ class QNowApp : Application() {
 
     @Inject lateinit var notifier: QueueNotifier
     @Inject lateinit var callWatcher: com.sabil.qnow.data.call.IncomingCallWatcher
+    @Inject lateinit var bookingAlerts: com.sabil.qnow.data.messaging.NewBookingAlerts
 
     override fun onCreate() {
         super.onCreate()
@@ -21,6 +22,8 @@ class QNowApp : Application() {
         if (isFirebaseConfigured) runCatching { com.sabil.qnow.core.AppCheckSetup.install() }
         // Ring this phone when a shop calls, whenever the app is running (not only while tracking a token).
         if (isFirebaseConfigured) callWatcher.start()
+        // On a shop's device: a notification for every new customer booking.
+        if (isFirebaseConfigured) bookingAlerts.start()
         // OpenStreetMap tiles: identify the app (required by the tile usage policy) and cache inside app storage.
         org.osmdroid.config.Configuration.getInstance().apply {
             userAgentValue = BuildConfig.APPLICATION_ID
