@@ -256,7 +256,7 @@ private fun ActiveTokenCard(active: ActiveToken, onClick: () -> Unit) {
                 Text(active.ref.businessName, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("Tap to see your place in line", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.75f))
             }
-            TokenNumber(active.token.number, style = MaterialTheme.typography.displaySmall)
+            com.sabil.qnow.ui.components.TokenMark(active.token, style = MaterialTheme.typography.displaySmall)
         }
     }
 }

@@ -25,6 +25,8 @@ import com.sabil.qnow.domain.model.TokenStatus
 import com.sabil.qnow.domain.queue.DayKey
 import com.sabil.qnow.domain.repository.AlreadyInQueueException
 import com.sabil.qnow.domain.repository.BusinessNotOpenException
+import com.sabil.qnow.domain.repository.SlotTakenException
+import com.sabil.qnow.domain.queue.BookingSlots
 import com.sabil.qnow.domain.repository.QueueRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -131,6 +133,65 @@ class FirestoreQueueRepository @Inject constructor(
         ))
         return Issued(id, number, dayKey)
     }
+
+    /**
+     * Takes the first free "seat" for that time. Seats are about half the chairs, so walk-ins
+     * always keep some. The id "{day}-b{minute}-{seat}" means a seat can't be booked twice.
+     */
+    override suspend fun bookAhead(business: Business, service: Service?, dayKey: Long, startMinute: Int, forName: String?, staff: Staff?): MyTokenRef {
+        val uid = uid()
+        val label = (forName?.trim()?.takeIf { it.isNotBlank() }
+            ?: auth.currentUser?.displayName?.substringBefore(' ')?.takeIf { it.isNotBlank() }
+            ?: "App customer").take(40)
+        val duration = service?.durationMinutes ?: business.averageServiceMinutes
+        val dayTokens = tokensOn(business.id, dayKey)
+        val seat = BookingSlots.freeSeat(dayTokens, business, startMinute, duration) ?: throw SlotTakenException()
+        val id = "$dayKey-b$startMinute-$seat"
+        val worker = staff?.takeIf { s -> business.staff.any { it.id == s.id } }
+        db.runTransaction { tx ->
+            val ref = tokens(business.id).document(id)
+            if (tx.get(ref).exists()) throw SlotTakenException()
+            tx.set(ref, mapOf(
+                "dayKey" to dayKey,
+                "number" to 0,
+                "status" to TokenStatus.WAITING.name,
+                "serviceId" to service?.id,
+                "serviceName" to service?.name,
+                "durationMinutes" to duration,
+                "price" to (service?.price ?: 0.0),
+                "staffId" to worker?.id,
+                "staffName" to worker?.name,
+                "source" to TokenSource.BOOKING.name,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "bookedFor" to startMinute,
+                "seat" to seat,
+            ))
+            tx.set(holders(business.id).document(id), mapOf("customerId" to uid, "label" to label, "dayKey" to dayKey))
+            tx.set(me().collection(Paths.MY_TOKENS).document("${business.id}_$id"), mapOf(
+                "businessId" to business.id,
+                "tokenId" to id,
+                "number" to 0,
+                "businessName" to business.name,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "reviewed" to false,
+                "dayKey" to dayKey,
+                "bookedFor" to startMinute,
+            ))
+        }.await()
+        return MyTokenRef(business.id, id, 0, business.name, System.currentTimeMillis(), false, dayKey, startMinute)
+    }
+
+    override suspend fun tokensOn(businessId: String, dayKey: Long): List<QueueToken> =
+        tokens(businessId).whereEqualTo("dayKey", dayKey).get().await().documents.mapNotNull { it.toToken(businessId) }
+
+    /** One range filter only (no extra index); bookings are picked out on the phone. */
+    override fun observeBookings(businessId: String, fromDayKey: Long): Flow<List<QueueToken>> =
+        tokens(businessId).whereGreaterThanOrEqualTo("dayKey", fromDayKey).observe()
+            .map { snap -> snap.documents.mapNotNull { it.toToken(businessId) }.filter { it.isBooking } }
+
+    override fun observeHoldersFrom(businessId: String, fromDayKey: Long): Flow<Map<String, TokenHolder>> =
+        holders(businessId).whereGreaterThanOrEqualTo("dayKey", fromDayKey).observe()
+            .map { snap -> snap.documents.associate { it.id to it.toHolder() } }
 
     override suspend fun cancelToken(businessId: String, tokenId: String) {
         tokens(businessId).document(tokenId).update(mapOf(

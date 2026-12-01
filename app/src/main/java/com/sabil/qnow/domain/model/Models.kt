@@ -146,7 +146,8 @@ enum class TokenStatus {
     val isActive: Boolean get() = this == WAITING || this == SERVING || this == GRACE
 }
 
-enum class TokenSource { APP, WALK_IN }
+/** BOOKING = booked ahead for a set time (no number; shown as "📅 10:30"). */
+enum class TokenSource { APP, WALK_IN, BOOKING }
 
 /**
  * A place in a business's queue as everyone can see it: only the number, never who holds it.
@@ -173,7 +174,22 @@ data class QueueToken(
     val staffName: String? = null,
     /** How the customer paid, set by the shop when it marks the token done. */
     val paidBy: PaidBy? = null,
-)
+    /** Booked ahead: the time on [dayKey], in minutes after the shop's midnight. Null = queue token. */
+    val bookedFor: Int? = null,
+) {
+    val isBooking: Boolean get() = bookedFor != null
+
+    /** "#12" for a queue token, "📅 10:30 AM" for a booking. */
+    val label: String get() = bookedFor?.let { "📅 ${clockTime(it)}" } ?: "#$number"
+}
+
+/** Minutes after midnight as a clock time, e.g. 630 → "10:30 AM". */
+fun clockTime(minutes: Int): String {
+    val h = (minutes / 60) % 24
+    val m = minutes % 60
+    val h12 = if (h % 12 == 0) 12 else h % 12
+    return "%d:%02d %s".format(h12, m, if (h < 12) "AM" else "PM")
+}
 
 enum class PaidBy(val label: String) { CASH("Cash"), UPI("UPI") }
 
@@ -186,7 +202,13 @@ fun localDayKey(now: Long = System.currentTimeMillis()): Long =
  * over, so it must not show as live, send alerts or block a new booking.
  */
 fun QueueToken.isLiveToday(now: Long = System.currentTimeMillis()): Boolean =
-    status.isActive && dayKey >= localDayKey(now)
+    status.isActive && dayKey >= localDayKey(now) &&
+        // A booking for a later day isn't live yet: no tracking or alerts until its day.
+        (bookedFor == null || dayKey <= localDayKey(now))
+
+/** A booking for today or a later day that hasn't been cancelled or used. */
+fun QueueToken.isUpcomingBooking(now: Long = System.currentTimeMillis()): Boolean =
+    bookedFor != null && status == TokenStatus.WAITING && dayKey >= localDayKey(now)
 
 /** A customer's pointer to a token they hold. Only that customer can read it. */
 data class MyTokenRef(
@@ -196,6 +218,9 @@ data class MyTokenRef(
     val businessName: String,
     val createdAtMillis: Long,
     val reviewed: Boolean,
+    /** Set for a booking: its day and time (minutes after the shop's midnight). */
+    val dayKey: Long? = null,
+    val bookedFor: Int? = null,
 )
 
 /** What the business owner sees about who holds a token. Customers never read this. */

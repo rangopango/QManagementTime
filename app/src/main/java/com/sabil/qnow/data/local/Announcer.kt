@@ -51,7 +51,8 @@ class Announcer @Inject constructor(
 
     /** Announces one token number. Does nothing if the owner turned voice calls off. */
     fun call(number: Int) {
-        if (!enabled()) return
+        // Bookings have no number (0); the barber calls them by name.
+        if (!enabled() || number <= 0) return
         ensure()
         if (ready) speakNow(number) else pending += number
     }

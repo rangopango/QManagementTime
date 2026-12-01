@@ -98,8 +98,10 @@ data class NearbyShop(val live: LiveBusiness, val distanceKm: Double, val sponso
 data class ActiveToken(val ref: MyTokenRef, val token: QueueToken) {
     /** Still waiting/called, but from an earlier day: the shop closed without serving it. */
     val expired: Boolean get() = token.status.isActive && token.dayKey < todayKey()
-    /** Truly live right now (today, not finished). */
-    val live: Boolean get() = token.status.isActive && !expired
+    /** Truly live right now (today, not finished). A booking only from its own day. */
+    val live: Boolean get() = token.status.isActive && !expired && (!token.isBooking || token.dayKey <= todayKey())
+    /** A booking for a later day. */
+    val upcoming: Boolean get() = token.isBooking && token.status == com.sabil.qnow.domain.model.TokenStatus.WAITING && token.dayKey > todayKey()
 }
 
 /** Whole days since 1970 in this phone's time zone (same idea as the shop's day counter). */
@@ -353,6 +355,18 @@ data class DetailUiState(
         }
 }
 
+data class LaterDay(val dayKey: Long, val open: Boolean)
+
+data class LaterState(
+    val open: Boolean = false,
+    val days: List<LaterDay> = emptyList(),
+    val day: Long? = null,
+    /** Free start times (minutes after midnight); null while loading. */
+    val times: List<Int>? = null,
+    val time: Int? = null,
+    val saving: Boolean = false,
+)
+
 sealed interface DetailEvent {
     data class Booked(val route: TokenRoute) : DetailEvent
     data class Error(val message: String) : DetailEvent
@@ -450,6 +464,56 @@ class BusinessDetailViewModel @Inject constructor(
     fun toggleFavourite() {
         val now = state.value.favourite
         viewModelScope.launch { runCatching { favourites.setFavourite(businessId, !now) } }
+    }
+
+    // ---- Book for later: pick a day, then a free time.
+    private val _later = MutableStateFlow(LaterState())
+    val later: StateFlow<LaterState> = _later
+
+    fun openLater() {
+        val biz = state.value.live?.business ?: return
+        val days = com.sabil.qnow.domain.queue.BookingSlots.days(biz, System.currentTimeMillis())
+            .map { d -> LaterDay(d, com.sabil.qnow.domain.queue.BookingSlots.hoursOn(biz, d) != null) }
+        _later.value = LaterState(open = true, days = days)
+        days.firstOrNull { it.open }?.let { pickDay(it.dayKey) }
+    }
+
+    fun closeLater() { _later.value = LaterState() }
+
+    fun pickDay(dayKey: Long) {
+        val biz = state.value.live?.business ?: return
+        val duration = state.value.bookedService?.durationMinutes ?: biz.averageServiceMinutes
+        _later.update { it.copy(day = dayKey, times = null, time = null) }
+        viewModelScope.launch {
+            val times = runCatching {
+                com.sabil.qnow.domain.queue.BookingSlots.freeTimes(biz, dayKey, queue.tokensOn(biz.id, dayKey), duration, System.currentTimeMillis())
+            }.getOrDefault(emptyList())
+            _later.update { if (it.day == dayKey) it.copy(times = times) else it }
+        }
+    }
+
+    fun pickTime(minute: Int) { _later.update { it.copy(time = minute) } }
+
+    fun bookLater() {
+        val biz = state.value.live?.business ?: return
+        val l = _later.value
+        val day = l.day ?: return
+        val time = l.time ?: return
+        _later.update { it.copy(saving = true) }
+        viewModelScope.launch {
+            val p = state.value.person
+            val forName = p?.takeIf { it.id != com.sabil.qnow.domain.model.CustomerProfile.SELF_ID }?.let { if (it.isChild) "${it.name} (child)" else it.name }
+            runCatching { queue.bookAhead(biz, state.value.bookedService, day, time, forName, state.value.staff) }
+                .onSuccess { closeLater(); _events.send(DetailEvent.Booked(TokenRoute(it.businessId, it.tokenId))) }
+                .onFailure { e ->
+                    _later.update { it.copy(saving = false) }
+                    if (e is com.sabil.qnow.domain.repository.SlotTakenException) pickDay(day)
+                    _events.send(DetailEvent.Error(when (e) {
+                        is com.sabil.qnow.domain.repository.SlotTakenException -> "Someone just booked that time. Please pick another."
+                        else -> "Couldn't book right now. Check your connection and try again. (Error: ${errorCode(e)})"
+                    }))
+                }
+        }
     }
 
     fun book() {
@@ -574,6 +638,8 @@ data class MyTokensUiState(
     val live: List<LiveTokenItem> = emptyList(),
     /** Finished, cancelled, skipped and expired tokens, newest first. */
     val past: List<ActiveToken> = emptyList(),
+    /** Bookings for later days, soonest first. */
+    val upcoming: List<ActiveToken> = emptyList(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -598,7 +664,14 @@ class MyTokensViewModel @Inject constructor(queue: QueueRepository, observeLive:
                         lb?.summary?.servingNumbers?.minOrNull(),
                     )
                 }.catch { emit(LiveTokenItem(a, null, null)) }
-            }).map { liveItems -> MyTokensUiState(false, liveItems, items.filterNot { it.live }) }
+            }).map { liveItems ->
+                MyTokensUiState(
+                    loading = false,
+                    live = liveItems,
+                    past = items.filterNot { it.live || it.upcoming },
+                    upcoming = items.filter { it.upcoming }.sortedWith(compareBy({ it.token.dayKey }, { it.token.bookedFor })),
+                )
+            }
         }
         .catch { emit(MyTokensUiState(false)) }
         .state(this, MyTokensUiState())

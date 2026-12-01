@@ -113,7 +113,7 @@ service cloud.firestore {
       match /tokens/{refId} {
         allow read, delete: if isUser(uid);
         allow create: if isUser(uid)
-          && data().keys().hasOnly(['businessId', 'tokenId', 'number', 'businessName', 'createdAt', 'reviewed'])
+          && data().keys().hasOnly(['businessId', 'tokenId', 'number', 'businessName', 'createdAt', 'reviewed', 'dayKey', 'bookedFor'])
           && refId == data().businessId + '_' + data().tokenId
           && data().reviewed == false
           && getAfter(holderDoc(data().businessId, data().tokenId)).data.customerId == uid;
@@ -171,21 +171,45 @@ service cloud.firestore {
       match /tokens/{tokenId} {
         allow read: if signedIn();
 
-        allow create: if signedIn()
-          && data().keys().hasOnly(['dayKey', 'number', 'status', 'serviceId', 'serviceName',
-                                    'durationMinutes', 'source', 'createdAt', 'price', 'staffId', 'staffName'])
-          && (data().get('price', 0) is number && data().get('price', 0) >= 0)
-          && optionalShortString(data().get('staffId', null), 64)
-          && optionalShortString(data().get('staffName', null), 40)
-          && tokenId == string(data().dayKey) + '-' + string(data().number)
-          && getAfter(bizDoc(bizId)).data.queue.dayKey == data().dayKey
-          && getAfter(bizDoc(bizId)).data.queue.lastNumber == data().number
-          && data().status == 'WAITING'
-          && data().durationMinutes is int && data().durationMinutes >= 1 && data().durationMinutes <= 600
-          && optionalShortString(data().get('serviceId', null), 64)
-          && optionalShortString(data().get('serviceName', null), 80)
-          && data().createdAt == request.time
-          && (data().source == 'APP' || (data().source == 'WALK_IN' && isBizOwner(bizId)));
+        function commonToken() {
+          return (data().get('price', 0) is number && data().get('price', 0) >= 0)
+            && optionalShortString(data().get('staffId', null), 64)
+            && optionalShortString(data().get('staffName', null), 40)
+            && data().status == 'WAITING'
+            && data().durationMinutes is int && data().durationMinutes >= 1 && data().durationMinutes <= 600
+            && optionalShortString(data().get('serviceId', null), 64)
+            && optionalShortString(data().get('serviceName', null), 80)
+            && data().createdAt == request.time;
+        }
+
+        // A queue token: the next number from the shop's counter, written in the same transaction.
+        function queueToken() {
+          return data().keys().hasOnly(['dayKey', 'number', 'status', 'serviceId', 'serviceName',
+                                        'durationMinutes', 'source', 'createdAt', 'price', 'staffId', 'staffName'])
+            && tokenId == string(data().dayKey) + '-' + string(data().number)
+            && getAfter(bizDoc(bizId)).data.queue.dayKey == data().dayKey
+            && getAfter(bizDoc(bizId)).data.queue.lastNumber == data().number
+            && (data().source == 'APP' || (data().source == 'WALK_IN' && isBizOwner(bizId)));
+        }
+
+        // A booking for a set time, today up to 30 days ahead. It has no number. Its id is
+        // "{day}-b{minute}-{seat}", and only about half the chairs (seats) can be booked at any
+        // time, so walk-ins always keep chairs. A booked seat can't be taken twice (the id exists).
+        function bookingToken() {
+          let biz = get(bizDoc(bizId)).data;
+          let today = serverDayKey(biz.utcOffsetMinutes);
+          return data().keys().hasOnly(['dayKey', 'number', 'status', 'serviceId', 'serviceName',
+                                        'durationMinutes', 'source', 'createdAt', 'price', 'staffId', 'staffName',
+                                        'bookedFor', 'seat'])
+            && data().source == 'BOOKING'
+            && data().number == 0
+            && data().dayKey is int && data().dayKey >= today && data().dayKey <= today + 30
+            && data().bookedFor is int && data().bookedFor >= 0 && data().bookedFor < 1440
+            && data().seat is int && data().seat >= 0 && data().seat * 2 + 1 <= biz.chairs
+            && tokenId == string(data().dayKey) + '-b' + string(data().bookedFor) + '-' + string(data().seat);
+        }
+
+        allow create: if signedIn() && commonToken() && (queueToken() || bookingToken());
 
         allow update: if signedIn() && (
           // The business moves tokens through the queue; number and day never change.

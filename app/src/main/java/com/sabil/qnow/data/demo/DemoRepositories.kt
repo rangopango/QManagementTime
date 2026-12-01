@@ -181,6 +181,13 @@ class DemoQueueRepository @Inject constructor(private val world: DemoWorld) : Qu
     override fun observeHolders(businessId: String, dayKey: Long): Flow<Map<String, TokenHolder>> =
         world.watch { holdersOf(businessId) }
 
+    // Booking ahead needs the real server (the offline demo has no future days).
+    override suspend fun bookAhead(business: com.sabil.qnow.domain.model.Business, service: com.sabil.qnow.domain.model.Service?, dayKey: Long, startMinute: Int, forName: String?, staff: com.sabil.qnow.domain.model.Staff?): MyTokenRef =
+        throw IllegalStateException("Booking ahead isn't available in the demo")
+    override suspend fun tokensOn(businessId: String, dayKey: Long): List<QueueToken> = emptyList()
+    override fun observeBookings(businessId: String, fromDayKey: Long): Flow<List<QueueToken>> = kotlinx.coroutines.flow.flowOf(emptyList())
+    override fun observeHoldersFrom(businessId: String, fromDayKey: Long): Flow<Map<String, TokenHolder>> = world.watch { holdersOf(businessId) }
+
     override fun observeHistory(businessId: String, fromDayKey: Long): Flow<List<QueueToken>> =
         world.watch { allTokens(businessId).filter { it.dayKey >= fromDayKey } }
 

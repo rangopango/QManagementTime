@@ -47,7 +47,7 @@ class ObserveLiveBusiness @Inject constructor(
             .distinctUntilChanged()
             .flatMapLatest { day -> queue.observeLiveQueue(biz.id, day) }
             .combine(now) { tokens, millis ->
-                LiveBusiness(biz, tokens, WaitEstimator.summarize(tokens, biz.activeChairs, millis))
+                LiveBusiness(biz, tokens, WaitEstimator.summarize(tokens, biz.activeChairs, millis, biz.utcOffsetMinutes))
             }
     }
 }

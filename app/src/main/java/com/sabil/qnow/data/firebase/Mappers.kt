@@ -121,6 +121,7 @@ fun DocumentSnapshot.toToken(businessId: String): QueueToken? {
         staffId = str("staffId"),
         staffName = str("staffName"),
         paidBy = str("paidBy")?.let { v -> com.sabil.qnow.domain.model.PaidBy.entries.firstOrNull { it.name == v } },
+        bookedFor = getLong("bookedFor")?.toInt(),
     )
 }
 
@@ -135,6 +136,8 @@ fun DocumentSnapshot.toMyTokenRef(): MyTokenRef? {
         businessName = str("businessName").orEmpty(),
         createdAtMillis = millis("createdAt") ?: 0,
         reviewed = getBoolean("reviewed") ?: false,
+        dayKey = getLong("dayKey"),
+        bookedFor = getLong("bookedFor")?.toInt(),
     )
 }
 

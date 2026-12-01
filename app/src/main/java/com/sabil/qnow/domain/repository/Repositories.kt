@@ -102,6 +102,7 @@ interface BusinessRepository {
 
 class AlreadyInQueueException : IllegalStateException("You already have a token here")
 class BusinessNotOpenException : IllegalStateException("This business isn't taking tokens right now")
+class SlotTakenException : IllegalStateException("That time was just booked by someone else")
 
 interface QueueRepository {
     /** Today's active tokens (waiting, in a chair, or in their grace period) for a business. */
@@ -113,6 +114,14 @@ interface QueueRepository {
     /** [forName] is who the token is for (e.g. a child); only the shop sees it. */
     /** [staff] is the worker the customer asked for (null = anyone). */
     suspend fun bookToken(business: Business, service: Service?, forName: String? = null, staff: com.sabil.qnow.domain.model.Staff? = null): MyTokenRef
+    /** Books a set time on a later day (or later today). Confirmed straight away. */
+    suspend fun bookAhead(business: Business, service: Service?, dayKey: Long, startMinute: Int, forName: String? = null, staff: com.sabil.qnow.domain.model.Staff? = null): MyTokenRef
+    /** Every token on one day (to work out which booking times are still free). */
+    suspend fun tokensOn(businessId: String, dayKey: Long): List<QueueToken>
+    /** Bookings from [fromDayKey] on (any status), for the shop's Bookings list. */
+    fun observeBookings(businessId: String, fromDayKey: Long): Flow<List<QueueToken>>
+    /** Who holds each token from [fromDayKey] on (shop owner only). */
+    fun observeHoldersFrom(businessId: String, fromDayKey: Long): Flow<Map<String, TokenHolder>>
     suspend fun cancelToken(businessId: String, tokenId: String)
     /** Marks a finished visit on the customer's own record (for the loyalty card). */
     suspend fun markVisitDone(businessId: String, tokenId: String)

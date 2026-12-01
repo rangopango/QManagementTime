@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -301,9 +302,28 @@ fun TokenNumber(number: Int, modifier: Modifier = Modifier, color: Color = Color
     }
 }
 
+/** A token's number, or for a booking a calendar mark with its date and time. */
+@Composable
+fun TokenMark(token: com.sabil.qnow.domain.model.QueueToken, modifier: Modifier = Modifier, color: Color = Color.White, style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.displayLarge) {
+    val booked = token.bookedFor
+    if (booked == null) {
+        TokenNumber(token.number, modifier, color, style)
+        return
+    }
+    val d = java.time.LocalDate.ofEpochDay(token.dayKey)
+    androidx.compose.foundation.layout.Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("📅", style = style.copy(fontSize = style.fontSize * 0.6f))
+        Text(com.sabil.qnow.domain.model.clockTime(booked), style = style.copy(fontSize = style.fontSize * 0.45f), color = color, fontWeight = FontWeight.Bold)
+        Text(
+            "${d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())} ${d.dayOfMonth} ${d.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())}",
+            style = MaterialTheme.typography.labelLarge, color = color.copy(alpha = 0.85f),
+        )
+    }
+}
+
 /** Numbers-only chip for a token in a queue (never shows who holds it). */
 @Composable
-fun TokenChip(number: Int, highlighted: Boolean = false, serving: Boolean = false) {
+fun TokenChip(number: Int, highlighted: Boolean = false, serving: Boolean = false, text: String = "$number") {
     val scheme = MaterialTheme.colorScheme
     val bg = when {
         highlighted -> scheme.secondary
@@ -316,10 +336,10 @@ fun TokenChip(number: Int, highlighted: Boolean = false, serving: Boolean = fals
         else -> scheme.onSurface
     }
     Box(
-        Modifier.size(width = 64.dp, height = 44.dp).clip(MaterialTheme.shapes.small).background(bg),
+        Modifier.height(44.dp).widthIn(min = 64.dp).clip(MaterialTheme.shapes.small).background(bg).padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text("$number", style = MaterialTheme.typography.titleMedium, color = fg, fontWeight = FontWeight.Bold)
+        Text(text.removePrefix("#"), style = if (text.startsWith("📅")) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium, color = fg, fontWeight = FontWeight.Bold)
     }
 }
 

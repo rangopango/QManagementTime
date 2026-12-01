@@ -172,6 +172,8 @@ fun TokenScreen(
 
         if (token != null && live != null) {
             val expired = token.status.isActive && token.dayKey < todayKey()
+            // A booking for a later day: today's queue doesn't apply to it yet.
+            val later = token.isBooking && token.dayKey > todayKey()
             Column(
                 Modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 760.dp).padding(Space.screen),
                 verticalArrangement = Arrangement.spacedBy(Space.lg),
@@ -190,7 +192,7 @@ fun TokenScreen(
                         icon = Icons.Rounded.CurrencyRupee, height = 60.dp, modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                if (token.status == TokenStatus.WAITING && !expired) {
+                if (token.status == TokenStatus.WAITING && !expired && !later) {
                     Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                         Metric(Icons.Rounded.People, "${state.estimate?.peopleAhead ?: 0}", "people ahead", Modifier.weight(1f))
                         Metric(Icons.Rounded.ConfirmationNumber, "${state.estimate?.position ?: "-"}", "your position", Modifier.weight(1f))
@@ -222,14 +224,14 @@ fun TokenScreen(
                     }
                     WhatsAppCard(vm, live.business.name, token.number)
                 }
-                LiveQueueCard(live, highlight = token.number)
+                if (!later) LiveQueueCard(live, highlight = token.number.takeIf { !token.isBooking }, myTokenId = token.id)
                 // Help the customer get there while the token is live.
                 if (token.status.isActive && !expired) live.business.location?.let { loc ->
                     RouteCard(loc, live.business.name, waitMinutes = if (token.status == TokenStatus.WAITING) state.estimate?.waitMinutes else 0)
                 }
                 when {
                     token.status == TokenStatus.WAITING && !expired -> SecondaryButton(
-                        "Cancel my token", onClick = { confirmCancel = true }, modifier = Modifier.fillMaxWidth(),
+                        if (token.isBooking) "Cancel my booking" else "Cancel my token", onClick = { confirmCancel = true }, modifier = Modifier.fillMaxWidth(),
                         enabled = !state.cancelling,
                     )
                     token.status == TokenStatus.DONE && !state.reviewed -> PrimaryButton(
@@ -247,7 +249,7 @@ fun TokenScreen(
     if (confirmCancel) {
         AlertDialog(
             onDismissRequest = { confirmCancel = false },
-            title = { Text("Cancel token #${token?.number}?") },
+            title = { Text(if (token?.isBooking == true) "Cancel this booking?" else "Cancel token #${token?.number}?") },
             text = { Text("You'll lose your place in the queue. You can book again, but you'll join at the back.") },
             confirmButton = { TextButton(onClick = { confirmCancel = false; vm.cancel() }) { Text("Cancel token") } },
             dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text("Keep it") } },
@@ -265,7 +267,8 @@ private fun BookingSummary(token: QueueToken, shopName: String, currency: String
         Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             Text("Your booking", style = MaterialTheme.typography.titleMedium)
             SummaryRow("Shop", shopName.removePrefix("[Bot] "))
-            SummaryRow("Token", "#${token.number}")
+            if (token.isBooking) SummaryRow("Booked for", "${bookingDayLabel(token.dayKey)}, ${com.sabil.qnow.domain.model.clockTime(token.bookedFor!!)}")
+            else SummaryRow("Token", "#${token.number}")
             if (names.isNotEmpty()) SummaryRow("Services", names.joinToString(", "))
             SummaryRow("Time needed", "about ${token.durationMinutes} min")
             if (priced.isNotEmpty() && priced.size == names.size) SummaryRow("Total", formatPrice(priced.sumOf { it.price }, currency) + " (pay at the shop)")
@@ -303,8 +306,8 @@ private fun TokenHero(state: TokenUiState) {
                 drawArc(Brand.Coral, -90f, 360f * progress, false, Offset(inset, inset), Size(size.width - stroke, size.height - stroke), style = Stroke(stroke, cap = StrokeCap.Round))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("TOKEN", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.75f))
-                TokenNumber(token.number)
+                Text(if (token.isBooking) "BOOKED" else "TOKEN", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.75f))
+                com.sabil.qnow.ui.components.TokenMark(token)
             }
         }
         Spacer(Modifier.height(Space.lg))
@@ -312,6 +315,9 @@ private fun TokenHero(state: TokenUiState) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 val (title, subtitle) = when {
                     token.status.isActive && token.dayKey < todayKey() -> "Token expired" to "This token was for an earlier day. Book a new one anytime."
+                    // A booking for a later day: just the date and time to come.
+                    token.isBooking && status == TokenStatus.WAITING && token.dayKey > todayKey() ->
+                        "You're booked" to "Come on ${bookingDayLabel(token.dayKey)} at ${com.sabil.qnow.domain.model.clockTime(token.bookedFor!!)}"
                     else -> when (status) {
                     TokenStatus.WAITING -> formatMinutes(minutes) to if (minutes <= 5) "Almost there — head over now" else "estimated time remaining"
                     TokenStatus.SERVING -> "It's your turn!" to "Please go to the counter"
@@ -351,7 +357,7 @@ fun MyTokensScreen(onToken: (String, String) -> Unit, onFind: () -> Unit, vm: My
             }
             when {
                 state.loading -> item { ShimmerList(3) }
-                state.live.isEmpty() && state.past.isEmpty() -> item {
+                state.live.isEmpty() && state.past.isEmpty() && state.upcoming.isEmpty() -> item {
                     EmptyState(
                         Icons.Rounded.ConfirmationNumber, "No tokens yet",
                         "Book a token at any shop and you can follow it live from here.",
@@ -359,6 +365,12 @@ fun MyTokensScreen(onToken: (String, String) -> Unit, onFind: () -> Unit, vm: My
                     )
                 }
                 else -> {
+                    if (state.upcoming.isNotEmpty()) {
+                        item { SectionLabel("📅 Upcoming bookings") }
+                        items(state.upcoming, key = { "up-" + it.ref.businessId + it.ref.tokenId }) { a ->
+                            UpcomingBookingRow(a, Modifier.animateItem()) { onToken(a.ref.businessId, a.ref.tokenId) }
+                        }
+                    }
                     if (state.live.isNotEmpty()) {
                         item { SectionLabel("Live now") }
                         items(state.live, key = { "live-" + it.item.ref.businessId + it.item.ref.tokenId }) { l ->
@@ -380,6 +392,30 @@ fun MyTokensScreen(onToken: (String, String) -> Unit, onFind: () -> Unit, vm: My
                     }
                 }
             }
+        }
+    }
+}
+
+/** A booking for a later day: big calendar date, time and shop. */
+@Composable
+private fun UpcomingBookingRow(a: ActiveToken, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val d = java.time.LocalDate.ofEpochDay(a.token.dayKey)
+    Surface(onClick = onClick, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier.fillMaxWidth()) {
+        Row(Modifier.padding(Space.md), verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                Modifier.size(64.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.primary),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                Text(d.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimary)
+                Text("${d.dayOfMonth}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
+            }
+            Spacer(Modifier.width(Space.md))
+            Column(Modifier.weight(1f)) {
+                Text(com.sabil.qnow.domain.model.clockTime(a.token.bookedFor ?: 0), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(a.ref.businessName.removePrefix("[Bot] "), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                a.token.serviceName?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+            Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -415,8 +451,8 @@ private fun LiveTokenCard(l: LiveTokenItem, modifier: Modifier = Modifier, onCli
                     }
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("TOKEN", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f))
-                    TokenNumber(a.token.number, style = MaterialTheme.typography.displaySmall)
+                    Text(if (a.token.isBooking) "BOOKED" else "TOKEN", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f))
+                    com.sabil.qnow.ui.components.TokenMark(a.token, style = MaterialTheme.typography.displaySmall)
                 }
             }
             Spacer(Modifier.height(Space.lg))

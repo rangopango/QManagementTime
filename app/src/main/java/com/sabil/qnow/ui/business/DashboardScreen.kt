@@ -154,7 +154,7 @@ fun DashboardScreen(onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () -> 
                     label = s.holders[t.id]?.label,
                     now = now,
                     busy = t.id in s.busy,
-                    nextNumber = s.waiting.firstOrNull()?.number,
+                    nextLabel = s.callable.firstOrNull()?.label,
                     onDone = { paid -> vm.doneAndNext(t, paid) },
                     onNoShow = { vm.noShow(t) },
                     onArrived = { vm.arrived(t) },
@@ -164,10 +164,10 @@ fun DashboardScreen(onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () -> 
                     modifier = Modifier.padding(horizontal = Space.screen).animateItem(),
                 )
             }
-            if (s.freeChairs > 0 && s.waiting.isNotEmpty()) {
+            if (s.freeChairs > 0 && s.callable.isNotEmpty()) {
                 item {
                     PrimaryButton(
-                        "Call next · #${s.waiting.first().number}",
+                        "Call next · ${s.callable.first().label}",
                         onClick = vm::callNext,
                         icon = Icons.Rounded.PlayArrow,
                         loading = "call-next" in s.busy,
@@ -197,6 +197,19 @@ fun DashboardScreen(onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () -> 
                     onPhone = callFor(t),
                     modifier = Modifier.padding(horizontal = Space.screen).animateItem(),
                 )
+            }
+            // Bookings for the coming days. They join the queue by themselves on their day.
+            if (s.upcoming.isNotEmpty()) {
+                item { SectionHeader("📅 Coming bookings · ${s.upcoming.size}", Modifier.padding(horizontal = Space.screen)) }
+                items(s.upcoming.take(30), key = { "up-" + it.id }) { t ->
+                    UpcomingBookingRow(
+                        token = t,
+                        label = s.upcomingHolders[t.id]?.label,
+                        busy = t.id in s.busy,
+                        onCancel = { vm.cancelBooking(t) },
+                        modifier = Modifier.padding(horizontal = Space.screen).animateItem(),
+                    )
+                }
             }
         }
 
@@ -389,7 +402,7 @@ private fun ServingCard(
     label: String?,
     now: Long,
     busy: Boolean,
-    nextNumber: Int?,
+    nextLabel: String?,
     onDone: (com.sabil.qnow.domain.model.PaidBy) -> Unit,
     onNoShow: () -> Unit,
     onArrived: () -> Unit,
@@ -405,7 +418,7 @@ private fun ServingCard(
     QCard(modifier.fillMaxWidth(), color = container) {
         Column(Modifier.padding(Space.lg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("#${token.number}", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
+                Text(token.label, style = if (token.isBooking) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(Space.md))
                 Column(Modifier.weight(1f)) {
                     Text(label ?: "Customer", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -414,7 +427,7 @@ private fun ServingCard(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                IconButton(onClick = onCallAgain) { Icon(Icons.AutoMirrored.Rounded.VolumeUp, "Call #${token.number} again", tint = MaterialTheme.colorScheme.primary) }
+                IconButton(onClick = onCallAgain) { Icon(Icons.AutoMirrored.Rounded.VolumeUp, "Call ${token.label} again", tint = MaterialTheme.colorScheme.primary) }
                 if (onPhone != null) IconButton(onClick = onPhone) { Icon(Icons.Rounded.Call, "Phone this customer", tint = QNowTheme.extended.open) }
                 if (grace) {
                     val left = (((token.graceEndsAtMillis ?: now) - now) / 1000).coerceAtLeast(0)
@@ -452,7 +465,7 @@ private fun ServingCard(
                 Spacer(Modifier.height(Space.sm))
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     PrimaryButton(
-                        if (nextNumber != null) "Done · Next #$nextNumber" else "Mark done",
+                        if (nextLabel != null) "Done · Next $nextLabel" else "Mark done",
                         onClick = { onDone(paid) },
                         icon = Icons.Rounded.Check,
                         loading = busy,
@@ -471,17 +484,65 @@ private fun ServingCard(
 }
 
 @Composable
+private fun UpcomingBookingRow(token: QueueToken, label: String?, busy: Boolean, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+    var confirm by remember { mutableStateOf(false) }
+    val d = java.time.LocalDate.ofEpochDay(token.dayKey)
+    QCard(modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = Space.md, top = Space.sm, bottom = Space.sm, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+            // Calendar block: month and day, readable at a glance.
+            Column(
+                Modifier.size(56.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.primary),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                Text(d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary)
+                Text("${d.dayOfMonth}", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimary)
+            }
+            Spacer(Modifier.width(Space.md))
+            Column(Modifier.weight(1f)) {
+                Text("${com.sabil.qnow.domain.model.clockTime(token.bookedFor ?: 0)} · ${label ?: "Customer"}", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOfNotNull(token.serviceName, "~${token.durationMinutes} min", token.staffName?.let { "wants $it" }).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = { confirm = true }, enabled = !busy) { Icon(Icons.Rounded.PersonOff, "Cancel this booking", tint = MaterialTheme.colorScheme.error) }
+        }
+    }
+    if (confirm) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Cancel this booking?") },
+            text = { Text("The customer will see it as cancelled.") },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { confirm = false; onCancel() }) { Text("Cancel booking") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = false }) { Text("Keep") } },
+        )
+    }
+}
+
+@Composable
 private fun WaitingRow(token: QueueToken, label: String?, waitMinutes: Int?, onRemove: () -> Unit, onPhone: (() -> Unit)? = null, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
     QCard(modifier.fillMaxWidth()) {
         Row(Modifier.padding(start = Space.lg, top = Space.sm, bottom = Space.sm, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-            Text("#${token.number}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.width(64.dp))
+            if (token.isBooking) {
+                // Booked: a calendar badge and the time, so it's clear without reading.
+                Column(Modifier.width(84.dp), horizontalAlignment = Alignment.Start) {
+                    Text("📅", style = MaterialTheme.typography.titleLarge)
+                    Text(com.sabil.qnow.domain.model.clockTime(token.bookedFor!!), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                }
+            } else {
+                Text("#${token.number}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.width(64.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(label ?: "Customer", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (token.source == TokenSource.WALK_IN) {
                         Spacer(Modifier.width(Space.sm))
                         Pill("Walk-in", MaterialTheme.colorScheme.secondary)
+                    }
+                    if (token.isBooking) {
+                        Spacer(Modifier.width(Space.sm))
+                        Pill("Booked", MaterialTheme.colorScheme.primary)
                     }
                 }
                 Text(
@@ -491,7 +552,7 @@ private fun WaitingRow(token: QueueToken, label: String?, waitMinutes: Int?, onR
             }
             if (onPhone != null) IconButton(onClick = onPhone) { Icon(Icons.Rounded.Call, "Phone this customer", tint = QNowTheme.extended.open) }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Options for #${token.number}") }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Options for ${token.label}") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Remove from queue") }, leadingIcon = { Icon(Icons.Rounded.PersonOff, null) }, onClick = { menu = false; onRemove() })
                 }

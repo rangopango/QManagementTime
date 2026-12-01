@@ -2,6 +2,17 @@
 
 All notable changes to this project. Newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## [QNow 2.2.0] — 2026-12-01
+
+Book ahead.
+
+### Added
+- Book for later: pick a day (up to 2 weeks ahead) and a free time from a calendar; confirmed straight away
+- Bookings show as 📅 date and time, with an "Upcoming bookings" list in My tokens and a cancel option
+- Shops see "Coming bookings" on the queue screen and can cancel one
+- At the booked time, the booked customer goes to the next free chair; walk-in wait times count upcoming bookings
+- Only about half the chairs can be booked at once, so walk-ins always keep chairs
+
 ## [QNow 2.1.2] — 2026-12-01
 
 ### Added

@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Timer
@@ -152,8 +153,21 @@ fun BusinessDetailScreen(
                     if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else vm.book()
                 },
                 onMyToken = { t -> onToken(live.business.id, t) },
+                onLater = vm::openLater,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
+            val later by vm.later.collectAsStateWithLifecycle()
+            if (later.open) {
+                BookLaterSheet(
+                    shopName = live.business.name,
+                    picked = state.selectedServices.takeIf { it.isNotEmpty() }?.joinToString(" + ") { it.name },
+                    state = later,
+                    onDay = vm::pickDay,
+                    onTime = vm::pickTime,
+                    onBook = vm::bookLater,
+                    onDismiss = vm::closeLater,
+                )
+            }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 110.dp))
     }
@@ -352,13 +366,13 @@ fun LiveQueueCard(live: LiveBusiness, modifier: Modifier = Modifier, highlight: 
                 }
             }
             val serving = live.tokens.filter { it.status == TokenStatus.SERVING || it.status == TokenStatus.GRACE }
-            val waiting = live.tokens.filter { it.status == TokenStatus.WAITING }
+            val waiting = com.sabil.qnow.domain.queue.WaitEstimator.displayOrder(live.tokens, System.currentTimeMillis(), live.business.utcOffsetMinutes)
             if (serving.isNotEmpty()) {
                 Spacer(Modifier.height(Space.lg))
                 Text("Now serving", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(Space.sm))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    serving.forEach { TokenChip(it.number, highlighted = it.number == highlight, serving = true) }
+                    serving.forEach { TokenChip(it.number, highlighted = it.id == myTokenId || (!it.isBooking && it.number == highlight), serving = true, text = it.label) }
                 }
             }
             Spacer(Modifier.height(Space.lg))
@@ -368,7 +382,7 @@ fun LiveQueueCard(live: LiveBusiness, modifier: Modifier = Modifier, highlight: 
                 Text("Nobody waiting — you'd be first!", style = MaterialTheme.typography.bodyMedium)
             } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    waiting.take(24).forEach { TokenChip(it.number, highlighted = it.number == highlight) }
+                    waiting.take(24).forEach { TokenChip(it.number, highlighted = it.id == myTokenId || (!it.isBooking && it.number == highlight), text = it.label) }
                     if (waiting.size > 24) Text("+${waiting.size - 24} more", Modifier.align(Alignment.CenterVertically))
                 }
             }
@@ -455,6 +469,7 @@ private fun BookBar(
     needsService: Boolean,
     onBook: () -> Unit,
     onMyToken: (String) -> Unit,
+    onLater: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Customers can still take a token while the shop is on a short break.
@@ -471,6 +486,14 @@ private fun BookBar(
                 Text(formatMinutes(live.summary.newcomerWaitMinutes), style = MaterialTheme.typography.headlineSmall)
                 if (needsService && myToken == null) Text("Tick the services you want", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 picked?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+            }
+            // Book for later: a big calendar button, works even when the shop is closed right now.
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(end = Space.sm)) {
+                androidx.compose.material3.FilledTonalIconButton(
+                    onClick = onLater, enabled = !needsService,
+                    modifier = Modifier.size(56.dp),
+                ) { Icon(Icons.Rounded.CalendarMonth, "Book for later", Modifier.size(30.dp)) }
+                Text("Later", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             when {
                 myToken != null -> PrimaryButton("View my token", onClick = { onMyToken(myToken) }, containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onSecondary)
