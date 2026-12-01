@@ -2,6 +2,15 @@
 
 All notable changes to this project. Newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## [QNow 2.1.2] — 2026-12-01
+
+### Added
+- In-app updates: QNow shows a big green Update button when a new version is out, downloads it, checks it, and opens Android's installer
+- The token screen tells customers the shop may call them in QNow
+
+### Changed
+- During a call, Speaker turns green when on and Mute turns red, so they're clear without reading
+
 ## [QNow 2.1.1] — 2026-12-01
 
 ### Fixed

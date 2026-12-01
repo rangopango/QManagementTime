@@ -66,6 +66,8 @@ class MainActivity : ComponentActivity() {
                     if (language.rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
             ) {
             QNowTheme(darkTheme = dark) {
+                // Offers a newer QNow from GitHub on every screen (the app updates itself; no Play Store needed).
+                com.sabil.qnow.ui.update.UpdatePrompt(hiltViewModel())
                 if (!configured) {
                     FirebaseNotConfiguredScreen(onDemo = demoMode::enter)
                 } else {

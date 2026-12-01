@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -202,6 +203,20 @@ fun TokenScreen(
                                 "We'll notify you at about 15 and 5 minutes to go, when you're next, and when it's your turn. Keep your phone online.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    }
+                    // Only the shop can call (so customers can't interrupt the barber's work); tell them to expect it.
+                    QCard(Modifier.fillMaxWidth(), color = Color(0xFFE8F5E9)) {
+                        Row(Modifier.padding(Space.lg), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFF43A047)), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Call, null, tint = Color.White)
+                            }
+                            Spacer(Modifier.width(Space.md))
+                            Text(
+                                "${live.business.name} may call you here in QNow, for example to check you're on the way. Your phone number stays private.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color(0xFF1B5E20),
                             )
                         }
                     }

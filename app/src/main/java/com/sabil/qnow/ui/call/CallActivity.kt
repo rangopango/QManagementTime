@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
@@ -288,9 +289,16 @@ private fun CallScreen(
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(40.dp)) {
-                    RoundButton(if (muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (muted) "Unmute" else "Mute", Color.White.copy(alpha = if (muted) 0.4f else 0.15f), onMute)
+                    // Muted = red with a crossed-out mic, so it's clear without reading.
+                    RoundButton(if (muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, "Mute", if (muted) Color(0xFFE53935) else Color.White.copy(alpha = 0.15f), onMute)
                     RoundButton(Icons.Rounded.CallEnd, "End", Color(0xFFE53935), onHangUp)
-                    RoundButton(Icons.AutoMirrored.Rounded.VolumeUp, if (speaker) "Speaker on" else "Speaker", Color.White.copy(alpha = if (speaker) 0.4f else 0.15f), onSpeaker)
+                    // On = bright green with a loud-speaker icon; off = grey with a quiet one, so it reads without words.
+                    RoundButton(
+                        if (speaker) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeDown,
+                        "Speaker",
+                        if (speaker) Color(0xFF43A047) else Color.White.copy(alpha = 0.15f),
+                        onSpeaker,
+                    )
                 }
             }
             Spacer(Modifier.height(48.dp))
