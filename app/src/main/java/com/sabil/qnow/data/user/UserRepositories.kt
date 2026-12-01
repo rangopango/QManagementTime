@@ -223,6 +223,52 @@ class FirestorePromoRepository @Inject constructor(
         db.collection(Paths.PROMOS).document(promoId).update("taps", com.google.firebase.firestore.FieldValue.increment(1)).await()
     }
 
+    private fun myUid() = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid ?: error("Not signed in")
+
+    override fun observeMyOffers(): Flow<List<Promo>> =
+        db.collection(Paths.PROMOS).whereEqualTo("ownerId", myUid()).limit(20).observe()
+            .map { snap -> snap.documents.map { it.toPromo() }.sortedByDescending { it.startsAtMillis ?: 0 } }
+            .catch { emit(emptyList()) }
+
+    /**
+     * A shop's offer always opens that shop. It's saved switched off; the QNow team checks it
+     * and switches it on (firestore.rules stop a shop from switching it on itself).
+     */
+    override suspend fun saveMyOffer(id: String?, draft: com.sabil.qnow.domain.repository.OfferDraft) {
+        val uid = myUid()
+        val ref = if (id == null) db.collection(Paths.PROMOS).document() else db.collection(Paths.PROMOS).document(id)
+        val now = System.currentTimeMillis()
+        val data = mutableMapOf<String, Any?>(
+            "title" to draft.title.trim().take(60),
+            "subtitle" to draft.subtitle.trim().take(120),
+            "ctaLabel" to "Book now",
+            "audience" to draft.audience.name,
+            "startsAt" to com.google.firebase.Timestamp(java.util.Date(now)),
+            "endsAt" to com.google.firebase.Timestamp(java.util.Date(now + draft.days.coerceIn(1, 30) * 86_400_000L)),
+            "sponsor" to draft.shopName.trim().take(60),
+            "active" to false,
+            "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+        )
+        if (id == null) data += mapOf(
+            "ownerId" to uid,
+            "targetBusinessId" to uid,
+            "action" to com.sabil.qnow.domain.model.PromoAction.SHOP.name,
+            "priority" to 50,
+            "views" to 0,
+            "taps" to 0,
+            "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+        )
+        if (id == null) ref.set(data).await() else ref.update(data).await()
+    }
+
+    override suspend fun pauseMyOffer(id: String) {
+        db.collection(Paths.PROMOS).document(id).update("active", false).await()
+    }
+
+    override suspend fun deleteMyOffer(id: String) {
+        db.collection(Paths.PROMOS).document(id).delete().await()
+    }
+
     override fun observeIsAdmin(): Flow<Boolean> {
         val uid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid ?: return kotlinx.coroutines.flow.flowOf(false)
         return db.collection("admins").document(uid).observe().map { it?.exists() == true }.catch { emit(false) }

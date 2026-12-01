@@ -10,6 +10,8 @@ import com.sabil.qnow.domain.model.GeoLocation
 import com.sabil.qnow.domain.model.MyTokenRef
 import com.sabil.qnow.domain.model.Promo
 import com.sabil.qnow.domain.model.QueueToken
+import com.sabil.qnow.domain.model.isLiveToday
+import kotlinx.coroutines.flow.distinctUntilChanged
 import com.sabil.qnow.domain.model.Review
 import com.sabil.qnow.domain.model.Service
 import com.sabil.qnow.domain.queue.LiveBusiness
@@ -101,9 +103,7 @@ data class ActiveToken(val ref: MyTokenRef, val token: QueueToken) {
 }
 
 /** Whole days since 1970 in this phone's time zone (same idea as the shop's day counter). */
-fun todayKey(now: Long = System.currentTimeMillis()): Long =
-    (now + java.util.TimeZone.getDefault().getOffset(now)) / 86_400_000L
-
+fun todayKey(now: Long = System.currentTimeMillis()): Long = com.sabil.qnow.domain.model.localDayKey(now)
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class HomeViewModel @Inject constructor(
@@ -329,6 +329,12 @@ data class DetailUiState(
     val person: com.sabil.qnow.domain.model.FamilyMember? = null,
     /** Services that suit [person] (all of them if none are marked). */
     val services: List<Service> = emptyList(),
+    /** The barber the customer asked for; null = anyone. */
+    val staff: com.sabil.qnow.domain.model.Staff? = null,
+    /** Finished visits here, for the loyalty card. */
+    val visits: Int = 0,
+    /** Work photos of the picked barber. */
+    val staffPhotos: List<com.sabil.qnow.domain.model.Photo> = emptyList(),
 ) {
     val totalMinutes: Int get() = selectedServices.sumOf { it.durationMinutes }
     val totalPrice: Double get() = selectedServices.sumOf { it.price }
@@ -369,6 +375,8 @@ class BusinessDetailViewModel @Inject constructor(
 
     /** Ticked service ids. Nothing is ticked until the customer chooses. */
     private val selected = MutableStateFlow<Set<String>>(emptySet())
+    private val staffPick = MutableStateFlow<String?>(null)
+    private val picks = combine(selected, staffPick) { s, st -> s to st }
     private val booking = MutableStateFlow(false)
     private val _events = Channel<DetailEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
@@ -378,7 +386,7 @@ class BusinessDetailViewModel @Inject constructor(
             val here = refs.filter { it.businessId == businessId }.take(3)
             combineAll(here.map { ref -> queue.observeToken(businessId, ref.tokenId) })
         }
-        .map { tokens -> tokens.firstOrNull { it != null && it.status.isActive }?.id }
+        .map { tokens -> tokens.firstOrNull { it != null && it.isLiveToday() }?.id }
         .catch { emit(null) }
 
     private val live = observeLive(businessId).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
@@ -390,9 +398,17 @@ class BusinessDetailViewModel @Inject constructor(
         .onStart { emit(emptyList()) }
 
     private val who = combine(people, personId) { list, id -> list to (list.firstOrNull { it.id == id } ?: list.first()) }
-    private val extras = combine(selected, booking, myToken, photos, who) { s, b, m, p, w -> Extras(s, b, m, p, w.first, w.second) }
+    /** Work photos of the picked barber, loaded only when one is picked. */
+    private val staffPhotos = combine(staffPick, live.map { it?.business?.staff }.distinctUntilChanged()) { id, staff -> staff?.firstOrNull { it.id == id } }
+        .distinctUntilChanged()
+        .mapLatest { st -> if (st == null || st.photoIds.isEmpty()) emptyList() else runCatching { businesses.loadPhotos(businessId, st.photoIds) }.getOrDefault(emptyList()) }
+        .onStart { emit(emptyList()) }
+    private val picksFull = combine(picks, staffPhotos) { p, ph -> Triple(p.first, p.second, ph) }
+
+    private val extras = combine(picksFull, booking, myToken, photos, who) { s, b, m, p, w -> Extras(s.first, s.second, s.third, b, m, p, w.first, w.second) }
     private data class Extras(
-        val selected: Set<String>, val booking: Boolean, val myToken: String?, val photos: List<com.sabil.qnow.domain.model.Photo>,
+        val selected: Set<String>, val staffId: String?, val staffPhotos: List<com.sabil.qnow.domain.model.Photo>,
+        val booking: Boolean, val myToken: String?, val photos: List<com.sabil.qnow.domain.model.Photo>,
         val people: List<com.sabil.qnow.domain.model.FamilyMember>, val person: com.sabil.qnow.domain.model.FamilyMember,
     )
 
@@ -401,7 +417,8 @@ class BusinessDetailViewModel @Inject constructor(
         favourites.observeFavouriteIds().map { businessId in it }.catch { emit(false) },
         reviews.observeReviews(businessId).catch { emit(emptyList()) },
         extras,
-    ) { live, fav, revs, x ->
+        queue.observeVisitCount(businessId).catch { emit(0) },
+    ) { live, fav, revs, x, visits ->
         val all = live?.business?.services.orEmpty()
         val fitting = all.filter { x.person.fits(it) }.ifEmpty { all }
         DetailUiState(
@@ -416,6 +433,9 @@ class BusinessDetailViewModel @Inject constructor(
             reviews = revs,
             selectedServices = fitting.filter { it.id in x.selected },
             booking = x.booking,
+            staff = live?.business?.staff.orEmpty().firstOrNull { it.id == x.staffId },
+            visits = visits,
+            staffPhotos = x.staffPhotos,
         )
     }.state(this, DetailUiState())
 
@@ -424,6 +444,8 @@ class BusinessDetailViewModel @Inject constructor(
         selected.value = selected.value.let { if (s.id in it) it - s.id else it + s.id }
     }
     fun selectPerson(id: String) { personId.value = id }
+    /** null = anyone. */
+    fun selectStaff(id: String?) { staffPick.value = id }
 
     fun toggleFavourite() {
         val now = state.value.favourite
@@ -436,7 +458,7 @@ class BusinessDetailViewModel @Inject constructor(
         viewModelScope.launch {
             val p = state.value.person
             val forName = p?.takeIf { it.id != com.sabil.qnow.domain.model.CustomerProfile.SELF_ID }?.let { if (it.isChild) "${it.name} (child)" else it.name }
-            runCatching { queue.bookToken(biz, state.value.bookedService, forName) }
+            runCatching { queue.bookToken(biz, state.value.bookedService, forName, state.value.staff) }
                 .onSuccess { _events.send(DetailEvent.Booked(TokenRoute(it.businessId, it.tokenId))) }
                 .onFailure { e ->
                     _events.send(DetailEvent.Error(when (e) {
@@ -469,9 +491,32 @@ class TokenViewModel @Inject constructor(
     observeLive: ObserveLiveBusiness,
     private val queue: QueueRepository,
     private val tracker: TokenTracker,
+    private val whatsApp: com.sabil.qnow.data.whatsapp.WhatsAppLinks,
 ) : ViewModel() {
     val route = savedState.toRoute<TokenRoute>()
     private val cancelling = MutableStateFlow(false)
+
+    /** QNow's WhatsApp number once updates are set up; null hides the WhatsApp card. */
+    val whatsAppNumber = MutableStateFlow<String?>(null)
+    val whatsAppBusy = MutableStateFlow(false)
+    init { viewModelScope.launch { whatsAppNumber.value = whatsApp.number() } }
+
+    /** Makes a one-time code and hands back the wa.me link that opens WhatsApp with it typed in. */
+    fun whatsAppLink(shopName: String, number: Int, open: (String) -> Unit, failed: () -> Unit) {
+        val to = whatsAppNumber.value ?: return
+        whatsAppBusy.value = true
+        viewModelScope.launch {
+            runCatching { whatsApp.createLink(route.businessId, route.tokenId) }
+                .onSuccess { code ->
+                    val text = "Hi QNow! Please send me WhatsApp updates for token #$number at $shopName.\nCode: $code"
+                    open("https://wa.me/$to?text=" + android.net.Uri.encode(text))
+                }
+                .onFailure { failed() }
+            whatsAppBusy.value = false
+        }
+    }
+
+    private var stamped = false
 
     private val reviewed = queue.observeMyTokens()
         .map { refs -> refs.firstOrNull { it.businessId == route.businessId && it.tokenId == route.tokenId }?.reviewed ?: false }
@@ -495,7 +540,14 @@ class TokenViewModel @Inject constructor(
         )
     }
         // Keep following the token in the background (alerts, live notification) while it's active.
-        .onEach { s -> if (s.token?.status?.isActive == true) tracker.track(route.businessId, route.tokenId) }
+        .onEach { s -> if (s.token?.isLiveToday() == true) tracker.track(route.businessId, route.tokenId) }
+        // Backup for the loyalty stamp, in case the background tracker wasn't running when the visit ended.
+        .onEach { s ->
+            if (s.token?.status == com.sabil.qnow.domain.model.TokenStatus.DONE && !stamped) {
+                stamped = true
+                runCatching { queue.markVisitDone(route.businessId, route.tokenId) }
+            }
+        }
         .state(this, TokenUiState())
 
     fun cancel() {

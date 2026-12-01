@@ -197,7 +197,10 @@ private fun DetailContent(live: LiveBusiness, state: DetailUiState, vm: Business
                 biz.publicPhone?.let { InfoLine(Icons.Rounded.Phone, it) }
             }
         }
-        item { LiveQueueCard(live, Modifier.padding(horizontal = Space.screen)) }
+        item { LiveQueueCard(live, Modifier.padding(horizontal = Space.screen), myTokenId = state.myToken) }
+        if (biz.loyaltyEvery > 0) {
+            item { LoyaltyCard(state.visits, biz.loyaltyEvery, biz.loyaltyReward.ifBlank { "a free visit" }, Modifier.padding(start = Space.screen, end = Space.screen, top = Space.md)) }
+        }
         item {
             SectionHeader("Services & rates", Modifier.padding(start = Space.screen, end = Space.screen, top = Space.xl, bottom = Space.sm))
         }
@@ -225,6 +228,31 @@ private fun DetailContent(live: LiveBusiness, state: DetailUiState, vm: Business
         }
         items(state.services, key = { it.id }) { s ->
             ServiceRow(s, biz.currencyCode, selected = state.selectedServices.any { it.id == s.id }, onClick = { vm.toggleService(s) })
+        }
+        if (biz.staff.isNotEmpty()) {
+            item {
+                Column(Modifier.padding(start = Space.screen, end = Space.screen, top = Space.md)) {
+                    Text("Barber", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(Space.xs))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        FilterChip(selected = state.staff == null, onClick = { vm.selectStaff(null) }, label = { Text("Anyone") }, shape = CircleShape)
+                        biz.staff.forEach { st ->
+                            FilterChip(
+                                selected = state.staff?.id == st.id, onClick = { vm.selectStaff(st.id) },
+                                label = { Text(if (st.photoIds.isNotEmpty()) "${st.name} 📷" else st.name) }, shape = CircleShape,
+                            )
+                        }
+                    }
+                    if (state.staffPhotos.isNotEmpty()) {
+                        Spacer(Modifier.height(Space.sm))
+                        Text("${state.staff?.name}'s work", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(Space.xs))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                            state.staffPhotos.forEach { p -> com.sabil.qnow.ui.business.PhotoThumb(p.bytes, Modifier.size(120.dp)) }
+                        }
+                    }
+                }
+            }
         }
         if (state.services.size > 1) {
             item {
@@ -292,7 +320,10 @@ private fun InfoLine(icon: androidx.compose.ui.graphics.vector.ImageVector, text
 /** Live queue, numbers only. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LiveQueueCard(live: LiveBusiness, modifier: Modifier = Modifier, highlight: Int? = null) {
+fun LiveQueueCard(live: LiveBusiness, modifier: Modifier = Modifier, highlight: Int? = null, myTokenId: String? = null) {
+    // The customer's own live token here, if they've already joined.
+    val mine = live.tokens.firstOrNull { it.status.isActive && (it.id == myTokenId || (highlight != null && it.number == highlight)) }
+    val myEstimate = mine?.let { live.summary.estimates[it.id] }
     QCard(modifier.fillMaxWidth()) {
         Column(Modifier.padding(Space.lg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -303,8 +334,22 @@ fun LiveQueueCard(live: LiveBusiness, modifier: Modifier = Modifier, highlight: 
             }
             Spacer(Modifier.height(Space.md))
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Metric(Icons.Rounded.People, "${live.summary.waitingCount}", "waiting", Modifier.weight(1f))
-                Metric(Icons.Rounded.Timer, formatMinutes(live.summary.newcomerWaitMinutes), "wait if you join", Modifier.weight(1f))
+                when {
+                    // Already in the chair (or being called).
+                    mine != null && mine.status != TokenStatus.WAITING -> {
+                        Metric(Icons.Rounded.People, "${live.summary.waitingCount}", "waiting", Modifier.weight(1f))
+                        Metric(Icons.Rounded.Timer, "Now", "it's your turn", Modifier.weight(1f))
+                    }
+                    // Joined and waiting: show their own place and wait.
+                    myEstimate != null -> {
+                        Metric(Icons.Rounded.People, "${myEstimate.peopleAhead}", "people ahead of you", Modifier.weight(1f))
+                        Metric(Icons.Rounded.Timer, formatMinutes(myEstimate.waitMinutes), "until your turn (approx.)", Modifier.weight(1f))
+                    }
+                    else -> {
+                        Metric(Icons.Rounded.People, "${live.summary.waitingCount}", "waiting", Modifier.weight(1f))
+                        Metric(Icons.Rounded.Timer, formatMinutes(live.summary.newcomerWaitMinutes), "wait if you join", Modifier.weight(1f))
+                    }
+                }
             }
             val serving = live.tokens.filter { it.status == TokenStatus.SERVING || it.status == TokenStatus.GRACE }
             val waiting = live.tokens.filter { it.status == TokenStatus.WAITING }
@@ -412,7 +457,8 @@ private fun BookBar(
     onMyToken: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val open = live.business.status == BusinessStatus.OPEN
+    // Customers can still take a token while the shop is on a short break.
+    val open = live.business.status != BusinessStatus.CLOSED
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -431,7 +477,7 @@ private fun BookBar(
                 else -> PrimaryButton(
                     text = when (live.business.status) {
                         BusinessStatus.OPEN -> if (needsService) "Pick a service" else "Book token"
-                        BusinessStatus.ON_BREAK -> "On a break"
+                        BusinessStatus.ON_BREAK -> if (needsService) "Pick a service" else "Book (on a break)"
                         BusinessStatus.CLOSED -> "Closed now"
                     },
                     onClick = onBook,

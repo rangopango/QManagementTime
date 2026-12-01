@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -384,7 +387,13 @@ fun FavouriteRow(live: LiveBusiness, modifier: Modifier = Modifier, distanceKm: 
     val biz = live.business
     QCard(modifier.fillMaxWidth(), onClick = onClick) {
         Row(Modifier.padding(Space.md), verticalAlignment = Alignment.CenterVertically) {
-            BusinessThumb(biz.thumbnail, biz.name, Modifier.size(64.dp))
+            Box {
+                BusinessThumb(biz.thumbnail, biz.name, Modifier.size(64.dp))
+                // Someone is in the chair right now: snipping scissors in the corner.
+                if (live.summary.servingNumbers.isNotEmpty()) {
+                    CuttingBadge(Modifier.align(Alignment.BottomEnd).offset(x = 12.dp, y = 12.dp))
+                }
+            }
             Spacer(Modifier.width(Space.md))
             Column(Modifier.weight(1f)) {
                 Text(biz.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -403,18 +412,7 @@ fun FavouriteRow(live: LiveBusiness, modifier: Modifier = Modifier, distanceKm: 
                     }
                 }
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.People, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(4.dp))
-                    Text("${live.summary.waitingCount}", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Schedule, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(3.dp))
-                    Text(formatMinutes(live.summary.newcomerWaitMinutes), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+            WaitingBox(live.summary.waitingCount, live.summary.newcomerWaitMinutes)
             Spacer(Modifier.width(Space.xs))
             Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -425,6 +423,111 @@ private fun formatDistance(km: Double): String = if (km < 1) "${(km * 1000).toIn
 
 /** First letter of a name, skipping tags like "[Bot] ". */
 fun initialOf(name: String): String = (name.removePrefix("[Bot]").firstOrNull { it.isLetterOrDigit() } ?: 'Q').uppercase()
+
+/** "3 waiting · Wait 25 min" in plain words, or "No queue · Walk in now". */
+@Composable
+private fun WaitingBox(waiting: Int, waitMinutes: Int) {
+    val empty = waiting == 0
+    val tint = if (empty) QNowTheme.extended.open else MaterialTheme.colorScheme.primary
+    Column(
+        Modifier.clip(MaterialTheme.shapes.medium).background(tint.copy(alpha = 0.10f))
+            .padding(horizontal = 10.dp, vertical = 6.dp).widthIn(min = 76.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (empty) {
+            Text("No queue", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = tint)
+            Text("Walk in now", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Text("$waiting", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = tint)
+            Text(if (waiting == 1) "person waiting" else "people waiting", style = MaterialTheme.typography.labelSmall, color = tint)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Schedule, null, Modifier.size(11.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(" " + formatMinutes(waitMinutes), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/**
+ * "A haircut is going on": a glowing coral badge with real-looking scissors that snip fast,
+ * tilt like a barber's hand, and drop little hair clippings, with a soft pulsing halo.
+ */
+@Composable
+fun CuttingBadge(modifier: Modifier = Modifier) {
+    val clock = androidx.compose.animation.core.rememberInfiniteTransition(label = "cut")
+    val t by clock.animateFloat(
+        initialValue = 0f, targetValue = 1f, label = "t",
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(1600, easing = androidx.compose.animation.core.LinearEasing),
+        ),
+    )
+    val coral = Color(0xFFFF6B4A)
+    val pink = Color(0xFFFF3D8B)
+    androidx.compose.foundation.Canvas(modifier.size(38.dp)) {
+        val two = (2 * Math.PI).toFloat()
+        val c = center
+        val r = size.minDimension * 0.33f
+        // Halo: two rings expanding and fading, half a beat apart.
+        for (k in 0..1) {
+            val p = (t * 2 + k * 0.5f) % 1f
+            drawCircle(coral.copy(alpha = 0.45f * (1 - p)), radius = r * (1f + 0.45f * p), center = c)
+        }
+        // Badge: white rim + coral→pink gradient.
+        drawCircle(Color.White, radius = r + size.minDimension * 0.045f, center = c)
+        drawCircle(
+            androidx.compose.ui.graphics.Brush.linearGradient(listOf(coral, pink), start = c.copy(x = c.x - r, y = c.y - r), end = c.copy(x = c.x + r, y = c.y + r)),
+            radius = r, center = c,
+        )
+        // Hair clippings falling from the blades.
+        repeat(4) { i ->
+            val p = (t * 2 + i * 0.25f) % 1f
+            val x = c.x + (i - 1.5f) * r * 0.32f + kotlin.math.sin((p + i) * two) * r * 0.08f
+            val y = c.y - r * 0.35f + p * r * 1.1f
+            rotate(p * 300f + i * 45f, androidx.compose.ui.geometry.Offset(x, y)) {
+                drawLine(
+                    Color(0xFF2B1B14).copy(alpha = 0.9f * (1 - p)),
+                    androidx.compose.ui.geometry.Offset(x - r * 0.09f, y), androidx.compose.ui.geometry.Offset(x + r * 0.09f, y),
+                    strokeWidth = r * 0.07f, cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+            }
+        }
+        // Scissors: snip twice per beat (fast close, slower open), whole hand tilts side to side.
+        val beat = (t * 4) % 1f
+        val snip = if (beat < 0.35f) 1f - beat / 0.35f else (beat - 0.35f) / 0.65f
+        val open = 4f + 24f * snip
+        val tilt = kotlin.math.sin(t * two) * 14f - 20f
+        val pivot = c.copy(y = c.y + r * 0.05f)
+        val blade = r * 0.78f
+        val bw = r * 0.16f
+        rotate(tilt, c) {
+            for (side in listOf(-1f, 1f)) {
+                rotate(side * open, pivot) {
+                    // Tapered blade pointing up.
+                    val path = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(pivot.x - bw * 0.5f, pivot.y)
+                        lineTo(pivot.x + side * bw * 0.15f, pivot.y - blade)
+                        lineTo(pivot.x + bw * 0.5f, pivot.y)
+                        close()
+                    }
+                    drawPath(path, Color.White)
+                    // Finger loop below the pivot.
+                    val loop = androidx.compose.ui.geometry.Offset(pivot.x + side * r * 0.28f, pivot.y + r * 0.5f)
+                    drawLine(Color.White, pivot, loop, strokeWidth = bw * 0.55f)
+                    drawCircle(Color.White, radius = r * 0.17f, center = loop, style = androidx.compose.ui.graphics.drawscope.Stroke(bw * 0.5f))
+                }
+            }
+            drawCircle(pink, radius = bw * 0.32f, center = pivot)
+        }
+        // Sparkle each time the blades close.
+        if (snip < 0.25f) {
+            val a = 1f - snip / 0.25f
+            val sp = c.copy(x = c.x + r * 0.55f, y = c.y - r * 0.6f)
+            val len = r * 0.22f * a
+            drawLine(Color.White.copy(alpha = a), sp.copy(x = sp.x - len), sp.copy(x = sp.x + len), strokeWidth = r * 0.06f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(Color.White.copy(alpha = a), sp.copy(y = sp.y - len), sp.copy(y = sp.y + len), strokeWidth = r * 0.06f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+    }
+}
 
 /** Shop thumbnail, or a gradient monogram when there isn't one. */
 @Composable

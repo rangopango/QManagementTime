@@ -7,6 +7,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CurrencyRupee
 import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
@@ -85,6 +88,53 @@ import com.sabil.qnow.ui.theme.Space
 
 // ---------------------------------------------------------------- My token
 
+/** "Get updates on WhatsApp": one tap opens WhatsApp with a ready message; sending it turns updates on. */
+@Composable
+private fun WhatsAppCard(vm: TokenViewModel, shopName: String, number: Int) {
+    val to by vm.whatsAppNumber.collectAsStateWithLifecycle()
+    val busy by vm.whatsAppBusy.collectAsStateWithLifecycle()
+    if (to == null) return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val green = Color(0xFF25D366)
+    var failed by remember { mutableStateOf(false) }
+    QCard(Modifier.fillMaxWidth(), color = green.copy(alpha = 0.10f)) {
+        Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(36.dp).clip(CircleShape).background(green), contentAlignment = Alignment.Center) {
+                    Icon(Icons.AutoMirrored.Rounded.Chat, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(Space.md))
+                Column(Modifier.weight(1f)) {
+                    Text("Get updates on WhatsApp", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Booking confirmed, when your turn is close, and when it's your turn. Free.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Text(
+                "Tap below, then press Send in WhatsApp. Reply STOP any time to turn it off.",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (failed) Text("Couldn't start WhatsApp updates. Check your internet and try again.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            PrimaryButton(
+                if (busy) "Opening WhatsApp…" else "Send on WhatsApp",
+                onClick = {
+                    failed = false
+                    vm.whatsAppLink(shopName, number, open = { url ->
+                        runCatching {
+                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                        }.onFailure { failed = true }
+                    }, failed = { failed = true })
+                },
+                enabled = !busy,
+                containerColor = green, contentColor = Color.White,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
 @Composable
 fun TokenScreen(
     onBack: () -> Unit,
@@ -126,6 +176,19 @@ fun TokenScreen(
                 verticalArrangement = Arrangement.spacedBy(Space.lg),
             ) {
                 BookingSummary(token, live.business.name, live.business.currencyCode, live.business.services)
+                // Pay the shop straight from the customer's own UPI app, once they're in the chair or done today.
+                val upi = live.business.upiId
+                val payable = token.status == TokenStatus.SERVING || token.status == TokenStatus.GRACE ||
+                    (token.status == TokenStatus.DONE && token.dayKey >= todayKey())
+                if (upi != null && payable) {
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val amount = token.price?.takeIf { it > 0 }
+                    PrimaryButton(
+                        if (amount != null) "Pay ${com.sabil.qnow.ui.components.formatPrice(amount, live.business.currencyCode)} by UPI" else "Pay by UPI",
+                        onClick = { payByUpi(context, upi, live.business.name, amount, token.number) },
+                        icon = Icons.Rounded.CurrencyRupee, height = 60.dp, modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 if (token.status == TokenStatus.WAITING && !expired) {
                     Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                         Metric(Icons.Rounded.People, "${state.estimate?.peopleAhead ?: 0}", "people ahead", Modifier.weight(1f))
@@ -136,12 +199,13 @@ fun TokenScreen(
                             Icon(Icons.Rounded.NotificationsActive, null, tint = MaterialTheme.colorScheme.secondary)
                             Spacer(Modifier.width(Space.md))
                             Text(
-                                "We'll notify you at about 15 and 5 minutes to go, and when it's your turn. Keep your phone online.",
+                                "We'll notify you at about 15 and 5 minutes to go, when you're next, and when it's your turn. Keep your phone online.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                             )
                         }
                     }
+                    WhatsAppCard(vm, live.business.name, token.number)
                 }
                 LiveQueueCard(live, highlight = token.number)
                 // Help the customer get there while the token is live.

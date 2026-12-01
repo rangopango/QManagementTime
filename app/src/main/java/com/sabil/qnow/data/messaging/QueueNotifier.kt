@@ -20,6 +20,8 @@ import javax.inject.Singleton
 enum class QueueAlert(val key: String) {
     FIFTEEN_MINUTES("15"),
     FIVE_MINUTES("5"),
+    /** Nobody ahead any more: the customer is next. */
+    NEXT("next"),
     YOUR_TURN("turn");
 
     companion object {
@@ -85,6 +87,7 @@ class QueueNotifier @Inject constructor(
         val (title, body) = when (alert) {
             QueueAlert.FIFTEEN_MINUTES -> "About 15 minutes to go" to "Token #$number at $businessName. Time to head over."
             QueueAlert.FIVE_MINUTES -> "About 5 minutes left" to "Token #$number at $businessName. You're almost up."
+            QueueAlert.NEXT -> "You're next!" to "Token #$number at $businessName. Please be at the shop now."
             QueueAlert.YOUR_TURN -> "It's your turn!" to "Token #$number — please go to the counter at $businessName."
         }
         val open = PendingIntent.getActivity(

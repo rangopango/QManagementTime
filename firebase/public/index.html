@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QNow – get your token</title>
+<meta name="description" content="Get a queue token at your barber or salon. No app needed.">
+<style>
+  :root { --brand:#1F3A8A; --ok:#2E7D32; --warn:#EF6C00; --bad:#C62828; --ink:#111827; --muted:#6B7280; --card:#fff; --bg:#F3F4F6; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--brand); color:#fff; padding:28px 20px 36px; }
+  header h1 { margin:0; font-size:28px; }
+  header p { margin:6px 0 0; opacity:.85; }
+  main { max-width:560px; margin:-20px auto 40px; padding:0 16px; }
+  .card { background:var(--card); border-radius:20px; padding:20px; margin-bottom:16px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  .stats { display:flex; gap:12px; }
+  .stat { flex:1; text-align:center; }
+  .stat b { display:block; font-size:32px; color:var(--brand); }
+  .stat span { color:var(--muted); font-size:14px; }
+  label { display:block; font-weight:600; margin:14px 0 6px; }
+  input { width:100%; font-size:18px; padding:14px; border:1px solid #D1D5DB; border-radius:12px; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  .chip { border:1px solid #D1D5DB; background:#fff; border-radius:999px; padding:10px 14px; font-size:16px; cursor:pointer; }
+  .chip.on { background:var(--brand); color:#fff; border-color:var(--brand); }
+  button.big { width:100%; font-size:22px; font-weight:700; padding:18px; border:0; border-radius:16px; background:var(--ok); color:#fff; margin-top:18px; cursor:pointer; }
+  button.big:disabled { opacity:.5; }
+  .token { text-align:center; }
+  .token .num { font-size:96px; font-weight:900; color:var(--brand); line-height:1; margin:8px 0; }
+  .status { font-size:22px; font-weight:700; }
+  .closed { text-align:center; color:var(--bad); font-size:26px; font-weight:800; }
+  .break { color:var(--warn); }
+  .muted { color:var(--muted); }
+  .err { color:var(--bad); font-weight:600; margin-top:12px; }
+  a.app { color:var(--brand); }
+  footer { text-align:center; color:var(--muted); font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="shop">Loading…</h1>
+  <p id="addr">QNow · live queue</p>
+</header>
+<main>
+  <div id="view" class="card"><p class="muted">Loading the live queue…</p></div>
+  <footer>Powered by QNow · For alerts and more, <a class="app" href="https://github.com/rangopango/QManagementTime#readme">get the QNow app</a></footer>
+</main>
+
+<script type="module">
+import { firebaseConfig } from "/config.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+import { getFirestore, doc, collection, query, where, orderBy, onSnapshot, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// /s/{businessId}
+const bizId = decodeURIComponent((location.pathname.match(/\/s\/([^/?#]+)/) || [])[1] || "");
+if (!bizId) { $("shop").textContent = "QNow"; $("view").innerHTML = "<p>Scan the QR code at the shop to get a token.</p>"; throw new Error("no shop"); }
+
+const ACTIVE = ["WAITING", "SERVING", "GRACE"];
+const dayKey = (offset) => Math.floor((Date.now() + offset * 60000) / 86400000);
+const money = (v, cur) => { try { return new Intl.NumberFormat("en-IN", { style: "currency", currency: cur || "INR", maximumFractionDigits: 0 }).format(v); } catch { return v; } };
+
+let biz = null, tokens = [], myTokenId = localStorage.getItem("qnow-token-" + bizId), myToken = null, picked = null, unsubQueue = null, unsubMine = null;
+
+onAuthStateChanged(auth, (user) => { if (!user) signInAnonymously(auth).catch(showAuthError); else start(); });
+
+function showAuthError(e) { $("view").innerHTML = `<p class="err">Couldn't connect (${esc(e.code || e.message)}). Please try again or use the QNow app.</p>`; }
+
+let started = false;
+function start() {
+  if (started) return; started = true;
+  onSnapshot(doc(db, "businesses", bizId), (snap) => {
+    if (!snap.exists()) { $("shop").textContent = "Shop not found"; $("view").innerHTML = "<p>This QR code doesn't match a shop on QNow.</p>"; return; }
+    biz = snap.data();
+    $("shop").textContent = biz.name;
+    $("addr").textContent = biz.address || "Live queue";
+    watchQueue();
+    render();
+  }, showAuthError);
+  if (myTokenId) watchMine();
+}
+
+function watchQueue() {
+  const today = dayKey(biz.utcOffsetMinutes || 0);
+  if (unsubQueue && watchQueue.day === today) return;
+  if (unsubQueue) unsubQueue();
+  watchQueue.day = today;
+  const q = query(collection(db, "businesses", bizId, "tokens"), where("dayKey", "==", today), where("status", "in", ACTIVE), orderBy("number"));
+  unsubQueue = onSnapshot(q, (s) => { tokens = s.docs.map((d) => ({ id: d.id, ...d.data() })); render(); }, () => {});
+}
+
+function watchMine() {
+  if (unsubMine) unsubMine();
+  unsubMine = onSnapshot(doc(db, "businesses", bizId, "tokens", myTokenId), (s) => { myToken = s.exists() ? { id: s.id, ...s.data() } : null; render(); });
+}
+
+function waitFor(aheadTokens) {
+  const chairs = Math.max(1, biz.activeChairs || 1);
+  const mins = aheadTokens.reduce((t, x) => t + (x.durationMinutes || 20), 0);
+  return Math.round(mins / chairs);
+}
+
+function render() {
+  if (!biz) return;
+  const today = dayKey(biz.utcOffsetMinutes || 0);
+  const waiting = tokens.filter((t) => t.status === "WAITING");
+  const serving = tokens.filter((t) => t.status !== "WAITING");
+
+  // Already holding a token today: show it big, live.
+  if (myToken && ACTIVE.includes(myToken.status) && myToken.dayKey >= today) {
+    const ahead = waiting.filter((t) => t.number < myToken.number);
+    const msg = myToken.status === "WAITING"
+      ? `<div class="status">${ahead.length} ahead of you · about ${waitFor(ahead)} min</div><p class="muted">Keep this page open. It updates by itself.</p>`
+      : `<div class="status" style="color:var(--ok)">It's your turn! Please go in now.</div>`;
+    $("view").innerHTML = `<div class="token"><div class="muted">Your token</div><div class="num">#${myToken.number}</div>${msg}</div>`;
+    return;
+  }
+  if (myToken && myToken.status === "DONE" && myToken.dayKey >= today) {
+    $("view").innerHTML = `<div class="token"><div class="num">✓</div><div class="status">Thanks for visiting ${esc(biz.name)}!</div></div>`;
+    return;
+  }
+
+  if (biz.status === "CLOSED") {
+    $("view").innerHTML = `<div class="closed">Closed right now</div><p class="muted" style="text-align:center">You can get a token when the shop opens. This page updates by itself.</p>`;
+    return;
+  }
+  const breakNote = biz.status === "ON_BREAK" ? `<p class="closed break" style="font-size:20px">On a short break – you can still get a token</p>` : "";
+
+  const services = biz.services || [];
+  $("view").innerHTML = `${breakNote}
+    <div class="stats">
+      <div class="stat"><b>${serving.length ? serving.map((t) => "#" + t.number).join(" ") : "–"}</b><span>now serving</span></div>
+      <div class="stat"><b>${waiting.length}</b><span>waiting</span></div>
+      <div class="stat"><b>${waitFor(waiting)}′</b><span>wait (min)</span></div>
+    </div>
+    <label for="name">Your name (so they can call you)</label>
+    <input id="name" maxlength="40" autocomplete="given-name" placeholder="e.g. Ravi">
+    ${services.length ? `<label>What do you want done?</label><div class="chips">${services.map((s) =>
+      `<button class="chip ${picked === s.id ? "on" : ""}" data-id="${esc(s.id)}">${esc(s.name)} · ${money(s.price, biz.currency)}</button>`).join("")}</div>` : ""}
+    <button class="big" id="go">Get my token</button>
+    <div id="err" class="err"></div>`;
+  document.querySelectorAll(".chip").forEach((b) => b.onclick = () => { picked = picked === b.dataset.id ? null : b.dataset.id; const n = $("name").value; render(); $("name").value = n; });
+  $("go").onclick = book;
+}
+
+async function book() {
+  const btn = $("go"); btn.disabled = true; btn.textContent = "Getting your token…";
+  const label = ($("name").value || "").trim().slice(0, 40) || "Walk-in (web)";
+  const uid = auth.currentUser.uid;
+  const bizRef = doc(db, "businesses", bizId);
+  try {
+    const id = await runTransaction(db, async (tx) => {
+      const b = await tx.get(bizRef);
+      if (!b.exists()) throw new Error("notfound");
+      const d = b.data();
+      if (d.status === "CLOSED") throw new Error("closed");
+      const today = dayKey(d.utcOffsetMinutes || 0);
+      const lockRef = doc(db, "users", uid, "activeTokens", bizId);
+      const lock = await tx.get(lockRef);
+      if (lock.exists()) {
+        const held = await tx.get(doc(db, "businesses", bizId, "tokens", lock.data().tokenId));
+        if (held.exists() && ACTIVE.includes(held.data().status) && held.data().dayKey >= today) return lock.data().tokenId;
+      }
+      const q = d.queue || {};
+      const number = q.dayKey === today ? q.lastNumber + 1 : 1;
+      const tokenId = `${today}-${number}`;
+      const svc = (d.services || []).find((s) => s.id === picked) || null;
+      const durations = (d.services || []).map((s) => s.durationMinutes || 20);
+      const avg = durations.length ? Math.round(durations.reduce((a, c) => a + c, 0) / durations.length) : 20;
+      tx.update(bizRef, { queue: { dayKey: today, lastNumber: number } });
+      tx.set(doc(db, "businesses", bizId, "tokens", tokenId), {
+        dayKey: today, number, status: "WAITING",
+        serviceId: svc ? svc.id : null, serviceName: svc ? svc.name : null,
+        durationMinutes: Math.max(1, Math.min(600, Math.round(svc ? svc.durationMinutes : avg))),
+        price: svc ? Number(svc.price) || 0 : 0,
+        staffId: null, staffName: null,
+        source: "APP", createdAt: serverTimestamp(),
+      });
+      tx.set(doc(db, "businesses", bizId, "holders", tokenId), { customerId: uid, label, dayKey: today });
+      tx.set(lockRef, { tokenId });
+      tx.set(doc(db, "users", uid, "tokens", `${bizId}_${tokenId}`), {
+        businessId: bizId, tokenId, number, businessName: d.name, createdAt: serverTimestamp(), reviewed: false,
+      });
+      return tokenId;
+    });
+    myTokenId = id;
+    localStorage.setItem("qnow-token-" + bizId, id);
+    watchMine();
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "Get my token";
+    $("err").textContent = e.message === "closed" ? "The shop isn't taking tokens right now." : "Couldn't get a token. Please try again.";
+  }
+}
+</script>
+</body>
+</html>

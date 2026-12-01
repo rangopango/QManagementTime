@@ -626,6 +626,160 @@ class FreeStylist @Inject constructor(
         return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
     }
 
+    /**
+     * Hair-only colour layer for one camera frame: dyed hair pixels, fully transparent elsewhere.
+     * Drawn on top of the sharp live camera preview, so only the hair comes from this small frame.
+     * Returns null when no hair is found (e.g. no face in view). [strength] is 0..1.
+     */
+    fun liveOverlay(frame: Bitmap, colourId: String, strength: Float): Pair<Bitmap, Float>? {
+        val w = frame.width
+        val h = frame.height
+        val px = IntArray(w * h).also { frame.getPixels(it, 0, w, 0, 0, w, h) }
+        val mask = hairMask(frame, liveSegmenter)
+        lastLiveMask?.takeIf { it.size == mask.size }?.let { prev ->
+            for (i in mask.indices) mask[i] = mask[i] * 0.6f + prev[i] * 0.4f
+        }
+        lastLiveMask = mask
+        var hairPx = 0
+        for (a in mask) if (a > 0.5f) hairPx++
+        val coverage = hairPx.toFloat() / mask.size
+        if (coverage < 0.004f) return null
+        recolour(px, w, h, mask, colourId)
+        for (i in px.indices) {
+            val a = ((mask[i] - 0.15f) / 0.6f).coerceIn(0f, 1f)
+            val alpha = (a * a * strength * 255).toInt()
+            px[i] = (alpha shl 24) or (px[i] and 0x00FFFFFF)
+        }
+        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888) to coverage
+    }
+
+    /**
+     * Guided filter (He et al.): reshapes [mask] in place so its edges line up with edges in the
+     * picture itself, so a blobby model outline snaps to the real hairline and loose strands.
+     */
+    private fun guidedRefine(px: IntArray, w: Int, h: Int, mask: FloatArray, r: Int = 4, eps: Float = 0.002f) {
+        val n = w * h
+        val i = FloatArray(n) { luma(px[it]) / 255f }
+        val ii = FloatArray(n) { i[it] * i[it] }
+        val ip = FloatArray(n) { i[it] * mask[it] }
+        val meanI = boxBlur(i, w, h, r)
+        val meanP = boxBlur(mask, w, h, r)
+        val corrI = boxBlur(ii, w, h, r)
+        val corrIP = boxBlur(ip, w, h, r)
+        val a = FloatArray(n)
+        val b = FloatArray(n)
+        for (k in 0 until n) {
+            val varI = corrI[k] - meanI[k] * meanI[k]
+            val cov = corrIP[k] - meanI[k] * meanP[k]
+            a[k] = cov / (varI + eps)
+            b[k] = meanP[k] - a[k] * meanI[k]
+        }
+        val meanA = boxBlur(a, w, h, r)
+        val meanB = boxBlur(b, w, h, r)
+        for (k in 0 until n) mask[k] = (meanA[k] * i[k] + meanB[k]).coerceIn(0f, 1f)
+    }
+
+    /** Mean over a (2r+1)² square, using a summed-area table. */
+    private fun boxBlur(src: FloatArray, w: Int, h: Int, r: Int): FloatArray {
+        val sat = DoubleArray((w + 1) * (h + 1))
+        for (y in 0 until h) {
+            var row = 0.0
+            for (x in 0 until w) {
+                row += src[y * w + x]
+                sat[(y + 1) * (w + 1) + x + 1] = sat[y * (w + 1) + x + 1] + row
+            }
+        }
+        val out = FloatArray(w * h)
+        for (y in 0 until h) {
+            val y0 = max(0, y - r); val y1 = min(h - 1, y + r)
+            for (x in 0 until w) {
+                val x0 = max(0, x - r); val x1 = min(w - 1, x + r)
+                val s = sat[(y1 + 1) * (w + 1) + x1 + 1] - sat[y0 * (w + 1) + x1 + 1] - sat[(y1 + 1) * (w + 1) + x0] + sat[y0 * (w + 1) + x0]
+                out[y * w + x] = (s / ((x1 - x0 + 1) * (y1 - y0 + 1))).toFloat()
+            }
+        }
+        return out
+    }
+
+    /** Two see-through layers for real-looking live dye (drawn with blend modes on the sharp preview). */
+    class DyeLayers(
+        /** Dye colour with the hair as its alpha; drawn with "colour" blending, so the real strands, shadows and shine stay. */
+        val tint: Bitmap,
+        /** White with alpha where hair must get lighter (blonde, platinum…); drawn with "screen" blending. Null when not needed. */
+        val lift: Bitmap?,
+    )
+
+    /**
+     * Real-looking live hair colour. Only the colour comes from here: the texture comes from the
+     * camera itself. Edges are tightened with the picture's brightness so the colour doesn't spill
+     * onto forehead, skin or a light wall. Returns null when no hair is in view.
+     */
+    fun liveDye(frame: Bitmap, colourId: String, strength: Float): DyeLayers? {
+        val w = frame.width
+        val h = frame.height
+        val px = IntArray(w * h).also { frame.getPixels(it, 0, w, 0, 0, w, h) }
+        val mask = hairMask(frame, liveSegmenter)
+        lastLiveMask?.takeIf { it.size == mask.size }?.let { prev ->
+            for (i in mask.indices) mask[i] = mask[i] * 0.7f + prev[i] * 0.3f
+        }
+        lastLiveMask = mask.copyOf()
+        // Make the rough hair outline follow the real strands in the picture.
+        guidedRefine(px, w, h, mask)
+
+        var sumL = 0f; var n = 0; var top = h; var bottom = 0
+        for (y in 0 until h) for (x in 0 until w) {
+            val i = y * w + x
+            if (mask[i] > 0.6f) { sumL += luma(px[i]); n++; top = min(top, y); bottom = max(bottom, y) }
+        }
+        if (n < w * h * 0.004f) return null
+        val meanL = sumL / n / 255f
+        val target = COLOURS[colourId] ?: return null
+        val goal = toHsl(target)
+        val lighten = goal[2] > meanL + 0.08f
+        // Bold shades (burgundy, copper, blue…) on dark hair: a gentle glow of the shade itself so it shows.
+        val glow = !lighten && goal[1] > 0.3f
+        val liftColour = if (lighten) 0x00F4E6CC else (target and 0x00FFFFFF)
+        val liftAmount = if (lighten) ((goal[2] - meanL) * 0.8f).coerceIn(0f, 0.6f) else 0.16f
+
+        val tint = IntArray(w * h)
+        val lift = if (lighten || glow) IntArray(w * h) else null
+        for (y in 0 until h) for (x in 0 until w) {
+            val i = y * w + x
+            var a = ((mask[i] - 0.4f) / 0.45f).coerceIn(0f, 1f)
+            if (a <= 0f) continue
+            val c = px[i]
+            val l = luma(c) / 255f
+            // Skin (warm, mid-bright) next to the hairline: keep the dye off it.
+            val r = (c shr 16) and 255; val g = (c shr 8) and 255; val b = c and 255
+            if (l > 0.17f && r > g && g > b && r - b > 18) a *= 0.15f
+            // Much brighter than the hair around it = skin or wall showing through: fade out.
+            val over = l - meanL - 0.2f
+            if (over > 0f) a *= (1f - over / 0.18f).coerceIn(0f, 1f)
+            if (a <= 0f) continue
+            a = a * a * (3 - 2 * a) // smooth edge
+
+            val along = (y - top).toFloat() / max(1, bottom - top)
+            val part = when (colourId) {
+                "ombre" -> ((along - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                "balayage" -> ((along - 0.35f) / 0.65f).coerceIn(0f, 1f) * (0.6f + 0.4f * noise(x * 0.08f, y * 0.02f))
+                "highlights" -> if (noise(x * 0.12f, y * 0.01f) > 0.6f) 1f else 0f
+                else -> 1f
+            }
+            if (part <= 0f) continue
+            // Dye shows most on lit strands and only a little in deep shadow, like real colour.
+            val showing = 0.3f + 0.5f * ((l - 0.03f) / 0.3f).coerceIn(0f, 1f)
+            val alpha = (a * part * strength * showing).coerceIn(0f, 0.8f)
+            tint[i] = ((alpha * 255).toInt() shl 24) or (target and 0x00FFFFFF)
+            if (lift != null) {
+                lift[i] = ((a * part * strength * liftAmount * showing * 255).toInt() shl 24) or liftColour
+            }
+        }
+        return DyeLayers(
+            Bitmap.createBitmap(tint, w, h, Bitmap.Config.ARGB_8888),
+            lift?.let { Bitmap.createBitmap(it, w, h, Bitmap.Config.ARGB_8888) },
+        )
+    }
+
     // ------------------------------------------------------------------ Look Studio (manual editing)
 
     enum class Tool { DYE, TRIM, GROW, SHAVE, BEARD, RESTORE }

@@ -1,0 +1,7 @@
+name = "qnow-whatsapp"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+# Check linked tokens every minute and send the next update.
+[triggers]
+crons = ["* * * * *"]

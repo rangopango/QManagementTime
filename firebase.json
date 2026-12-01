@@ -2,5 +2,10 @@
   "firestore": {
     "rules": "firebase/firestore.rules",
     "indexes": "firebase/firestore.indexes.json"
+  },
+  "hosting": {
+    "public": "firebase/public",
+    "cleanUrls": true,
+    "rewrites": [{ "source": "/s/**", "destination": "/index.html" }]
   }
 }

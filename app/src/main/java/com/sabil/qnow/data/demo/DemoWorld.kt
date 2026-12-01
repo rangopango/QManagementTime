@@ -91,7 +91,9 @@ class DemoWorld @Inject constructor(mode: DemoMode) {
 
     // ------------------------------------------------------------ writes (call inside edit)
 
-    fun issue(businessId: String, service: Service?, source: TokenSource, holder: TokenHolder?): QueueToken {
+    fun allTokens(businessId: String) = tokens[businessId].orEmpty().values.toList()
+
+    fun issue(businessId: String, service: Service?, source: TokenSource, holder: TokenHolder?, staff: com.sabil.qnow.domain.model.Staff? = null): QueueToken {
         val biz = businesses.getValue(businessId)
         val day = today()
         val number = if (biz.queue.dayKey == day) biz.queue.lastNumber + 1 else 1
@@ -103,6 +105,7 @@ class DemoWorld @Inject constructor(mode: DemoMode) {
             durationMinutes = service?.durationMinutes ?: biz.averageServiceMinutes,
             source = source, createdAtMillis = System.currentTimeMillis(),
             calledAtMillis = null, graceEndsAtMillis = null, completedAtMillis = null,
+            price = service?.price ?: 0.0, staffId = staff?.id, staffName = staff?.name,
         )
         tokens.getOrPut(businessId) { mutableMapOf() }[id] = token
         holders.getOrPut(businessId) { mutableMapOf() }[id] = (holder ?: botHolder()).copy(tokenId = id)

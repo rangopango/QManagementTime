@@ -1,4 +1,4 @@
-﻿import java.util.Properties
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -31,8 +31,8 @@ android {
         applicationId = "com.sabil.qnow"
         minSdk = 26
         targetSdk = 37
-        versionCode = 5
-        versionName = "2.0.0"
+        versionCode = 6
+        versionName = "2.1.0"
         // Real phones and tablets are ARM; x86 copies (emulators only) doubled the APK size.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
 
@@ -105,10 +105,17 @@ dependencies {
     implementation(libs.mlkit.face)
     implementation(libs.camerax.camera2)
     implementation(libs.camerax.lifecycle)
+    implementation(libs.camerax.view)
     implementation(libs.play.services.location)
     implementation(libs.geofire.common)
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
+    // "Come back" reminders weeks after a visit, on the phone itself.
+    implementation("androidx.work:work-runtime-ktx:2.10.1")
+    // In-app voice calls (shop ↔ customer) without sharing phone numbers. Free, peer-to-peer.
+    implementation("io.getstream:stream-webrtc-android:1.3.8")
+    // QR code for the shop's door poster.
+    implementation("com.google.zxing:core:3.5.3")
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

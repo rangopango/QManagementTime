@@ -22,3 +22,5 @@ import kotlinx.serialization.Serializable
 // Business
 @Serializable data object DashboardRoute
 @Serializable data object EditBusinessRoute
+@Serializable data object DisplayRoute
+@Serializable data object PosterRoute

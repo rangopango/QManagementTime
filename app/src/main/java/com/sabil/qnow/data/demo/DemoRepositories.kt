@@ -111,6 +111,43 @@ class DemoBusinessRepository @Inject constructor(
         myBusinessId?.let { id -> business(id)?.let { putBusiness(it.copy(activeChairs = count.coerceIn(1, it.chairs))) } }
         Unit
     }
+
+    override suspend fun setChairs(active: Int, total: Int) = world.edit {
+        val t = total.coerceIn(1, 50)
+        myBusinessId?.let { id -> business(id)?.let { putBusiness(it.copy(chairs = t, activeChairs = active.coerceIn(1, t))) } }
+        Unit
+    }
+
+    override suspend fun saveLoyalty(every: Int, reward: String) = world.edit {
+        myBusinessId?.let { id -> business(id)?.let { putBusiness(it.copy(loyaltyEvery = every, loyaltyReward = reward)) } }
+        Unit
+    }
+
+    override suspend fun saveUpi(upiId: String) = world.edit {
+        myBusinessId?.let { id -> business(id)?.let { putBusiness(it.copy(upiId = upiId.ifBlank { null })) } }
+        Unit
+    }
+
+    override suspend fun addStaffPhoto(staffId: String, uri: android.net.Uri) {
+        val photo = Photo("staff-" + UUID.randomUUID().toString(), compressor.compress(uri)).also { photoStore[it.id] = it.bytes }
+        world.edit {
+            myBusinessId?.let { id -> business(id)?.let { b -> putBusiness(b.copy(staff = b.staff.map { if (it.id == staffId) it.copy(photoIds = (it.photoIds + photo.id).take(3)) else it })) } }
+            Unit
+        }
+    }
+
+    override suspend fun removeStaffPhoto(staffId: String, photoId: String) = world.edit {
+        myBusinessId?.let { id -> business(id)?.let { b -> putBusiness(b.copy(staff = b.staff.map { if (it.id == staffId) it.copy(photoIds = it.photoIds - photoId) else it })) } }
+        Unit
+    }
+
+    override suspend fun loadPhotos(businessId: String, ids: List<String>): List<Photo> =
+        ids.mapNotNull { id -> photoStore[id]?.let { Photo(id, it) } }
+
+    override suspend fun saveStaff(staff: List<com.sabil.qnow.domain.model.Staff>) = world.edit {
+        myBusinessId?.let { id -> business(id)?.let { putBusiness(it.copy(staff = staff.take(20))) } }
+        Unit
+    }
 }
 
 @Singleton
@@ -124,12 +161,12 @@ class DemoQueueRepository @Inject constructor(private val world: DemoWorld) : Qu
 
     override fun observeMyTokens(): Flow<List<MyTokenRef>> = world.watch { myTokenRefs() }
 
-    override suspend fun bookToken(business: Business, service: Service?, forName: String?): MyTokenRef = world.edit {
+    override suspend fun bookToken(business: Business, service: Service?, forName: String?, staff: com.sabil.qnow.domain.model.Staff?): MyTokenRef = world.edit {
         val biz = business(business.id) ?: throw BusinessNotOpenException()
-        if (biz.status != BusinessStatus.OPEN) throw BusinessNotOpenException()
+        if (biz.status == BusinessStatus.CLOSED) throw BusinessNotOpenException()
         val holding = myTokenRefs().filter { it.businessId == biz.id }.any { token(it.businessId, it.tokenId)?.status?.isActive == true }
         if (holding) throw AlreadyInQueueException()
-        val t = issue(biz.id, service, TokenSource.APP, TokenHolder("", userId, forName ?: userName.substringBefore(' ')))
+        val t = issue(biz.id, service, TokenSource.APP, TokenHolder("", userId, forName ?: userName.substringBefore(' ')), staff)
         MyTokenRef(biz.id, t.id, t.number, biz.name, System.currentTimeMillis(), false).also { addMyToken(it) }
     }
 
@@ -137,16 +174,23 @@ class DemoQueueRepository @Inject constructor(private val world: DemoWorld) : Qu
         setToken(businessId, tokenId) { it.copy(status = TokenStatus.CANCELLED, completedAtMillis = System.currentTimeMillis()) }
     }
 
+    override suspend fun markVisitDone(businessId: String, tokenId: String) = Unit
+    override fun observeVisitCount(businessId: String): Flow<Int> =
+        world.watch { myTokenRefs().count { it.businessId == businessId && token(it.businessId, it.tokenId)?.status == TokenStatus.DONE } }
+
     override fun observeHolders(businessId: String, dayKey: Long): Flow<Map<String, TokenHolder>> =
         world.watch { holdersOf(businessId) }
 
-    override suspend fun addWalkIn(business: Business, service: Service?, label: String): Int = world.edit {
-        issue(business.id, service, TokenSource.WALK_IN, TokenHolder("", null, label.trim().ifBlank { "Walk-in" })).number
+    override fun observeHistory(businessId: String, fromDayKey: Long): Flow<List<QueueToken>> =
+        world.watch { allTokens(businessId).filter { it.dayKey >= fromDayKey } }
+
+    override suspend fun addWalkIn(business: Business, service: Service?, label: String, staff: com.sabil.qnow.domain.model.Staff?): Int = world.edit {
+        issue(business.id, service, TokenSource.WALK_IN, TokenHolder("", null, label.trim().ifBlank { "Walk-in" }), staff).number
     }
 
-    override suspend fun complete(businessId: String, tokenId: String, next: QueueToken?) = world.edit {
+    override suspend fun complete(businessId: String, tokenId: String, next: QueueToken?, paidBy: com.sabil.qnow.domain.model.PaidBy?) = world.edit {
         val now = System.currentTimeMillis()
-        setToken(businessId, tokenId) { it.copy(status = TokenStatus.DONE, completedAtMillis = now) }
+        setToken(businessId, tokenId) { it.copy(status = TokenStatus.DONE, completedAtMillis = now, paidBy = paidBy) }
         if (next != null) setToken(businessId, next.id) { it.copy(status = TokenStatus.SERVING, calledAtMillis = now, graceEndsAtMillis = null) }
     }
 
@@ -198,6 +242,19 @@ class DemoPromoRepository @Inject constructor() : PromoRepository {
     override fun observePromos(): Flow<List<Promo>> = flowOf(emptyList())
     override suspend fun recordView(promoId: String) = Unit
     override suspend fun recordTap(promoId: String) = Unit
+    private val mine = kotlinx.coroutines.flow.MutableStateFlow(emptyList<Promo>())
+    override fun observeMyOffers(): Flow<List<Promo>> = mine
+    override suspend fun saveMyOffer(id: String?, draft: com.sabil.qnow.domain.repository.OfferDraft) {
+        val now = System.currentTimeMillis()
+        val p = Promo(
+            id = id ?: UUID.randomUUID().toString(), title = draft.title, subtitle = draft.subtitle, ctaLabel = "Book now",
+            imageUrl = null, targetBusinessId = "demo", priority = 0, active = false, audience = draft.audience,
+            startsAtMillis = now, endsAtMillis = now + draft.days * 86_400_000L, sponsor = draft.shopName, ownerId = "demo",
+        )
+        mine.value = listOf(p) + mine.value.filterNot { it.id == p.id }
+    }
+    override suspend fun pauseMyOffer(id: String) { mine.value = mine.value.map { if (it.id == id) it.copy(active = false) else it } }
+    override suspend fun deleteMyOffer(id: String) { mine.value = mine.value.filterNot { it.id == id } }
     override fun observeIsAdmin(): Flow<Boolean> = flowOf(false)
     override fun observeAllPromos(): Flow<List<Promo>> = flowOf(emptyList())
     override suspend fun savePromo(id: String?, draft: com.sabil.qnow.domain.repository.PromoDraft) = Unit

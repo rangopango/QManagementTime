@@ -106,11 +106,26 @@ data class Business(
     val currencyCode: String = "INR",
     /** Set by QNow when the shop pays to be listed first. */
     val sponsorship: Sponsorship? = null,
+    /** Barbers / workers customers can ask for. Empty = the shop doesn't offer a choice. */
+    val staff: List<Staff> = emptyList(),
+    /** Loyalty card: every N finished visits earns [loyaltyReward]. 0 = no loyalty card. */
+    val loyaltyEvery: Int = 0,
+    val loyaltyReward: String = "",
+    /** UPI id customers can pay to from their own UPI app. */
+    val upiId: String? = null,
 ) {
     val rating: Double get() = if (ratingCount == 0L) 0.0 else ratingSum.toDouble() / ratingCount
     val averageServiceMinutes: Int
         get() = services.map { it.durationMinutes }.average().takeIf { !it.isNaN() }?.toInt() ?: 20
 }
+
+/** Someone who works at the shop. Only the first name is public. */
+data class Staff(
+    val id: String,
+    val name: String,
+    /** Photos of their work (ids in businesses/{id}/photos), so customers can pick by style. */
+    val photoIds: List<String> = emptyList(),
+)
 
 /** Owner-only details. Never readable by customers (see firestore.rules). */
 data class BusinessPrivate(
@@ -151,7 +166,27 @@ data class QueueToken(
     val calledAtMillis: Long?,
     val graceEndsAtMillis: Long?,
     val completedAtMillis: Long?,
+    /** Price of the booked service(s) when the token was issued, for the shop's earnings. */
+    val price: Double? = null,
+    /** The worker the customer asked for; null = anyone. */
+    val staffId: String? = null,
+    val staffName: String? = null,
+    /** How the customer paid, set by the shop when it marks the token done. */
+    val paidBy: PaidBy? = null,
 )
+
+enum class PaidBy(val label: String) { CASH("Cash"), UPI("UPI") }
+
+/** Days since 1970 in this phone's time zone. */
+fun localDayKey(now: Long = System.currentTimeMillis()): Long =
+    (now + java.util.TimeZone.getDefault().getOffset(now)) / 86_400_000L
+
+/**
+ * Still in the queue today. Tokens end with the day: one left "waiting" from yesterday is
+ * over, so it must not show as live, send alerts or block a new booking.
+ */
+fun QueueToken.isLiveToday(now: Long = System.currentTimeMillis()): Boolean =
+    status.isActive && dayKey >= localDayKey(now)
 
 /** A customer's pointer to a token they hold. Only that customer can read it. */
 data class MyTokenRef(
@@ -211,6 +246,8 @@ data class Promo(
     val linkUrl: String? = null,
     val views: Long = 0,
     val taps: Long = 0,
+    /** Set when a shop made this offer itself; the QNow team switches it on after a check. */
+    val ownerId: String? = null,
 ) {
     /** Should this customer see the ad? Runs on the phone only. */
     fun showsTo(gender: Gender?, here: GeoLocation?, now: Long): Boolean {

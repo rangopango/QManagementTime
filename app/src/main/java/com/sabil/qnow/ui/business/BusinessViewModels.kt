@@ -259,7 +259,15 @@ class DashboardViewModel @Inject constructor(
     private val businesses: BusinessRepository,
     private val queue: QueueRepository,
     observeLive: ObserveLiveBusiness,
+    private val announcer: com.sabil.qnow.data.local.Announcer,
+    private val settings: com.sabil.qnow.data.local.AppSettings,
 ) : ViewModel() {
+
+    val voiceOn = settings.voiceCalls.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+    fun setVoice(on: Boolean) = viewModelScope.launch { settings.setVoiceCalls(on) }
+    /** Say the number again (customer didn't hear). */
+    fun callAgain(token: QueueToken) = announcer.call(token.number)
+    private var firstLook = true
 
     private val busy = MutableStateFlow<Set<String>>(emptySet())
     private val message = MutableStateFlow<String?>(null)
@@ -276,6 +284,11 @@ class DashboardViewModel @Inject constructor(
         DashboardState(loading = false, live = l, holders = h, busy = b, message = m)
     }
         .onEach(::skipExpiredGrace)
+        .onEach { s ->
+            if (s.live == null) return@onEach
+            announcer.onServing(s.inChair.filter { it.status == TokenStatus.SERVING }.map { it.id to it.number }, firstLook)
+            firstLook = false
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardState())
 
     /** A called customer who doesn't show up within the grace period is skipped automatically. */
@@ -297,10 +310,10 @@ class DashboardViewModel @Inject constructor(
     private fun biz() = state.value.live?.business
 
     /** Done with this customer, and the next one in line takes the chair. */
-    fun doneAndNext(token: QueueToken) = run(token.id) {
+    fun doneAndNext(token: QueueToken, paidBy: com.sabil.qnow.domain.model.PaidBy = com.sabil.qnow.domain.model.PaidBy.CASH) = run(token.id) {
         val b = biz() ?: return@run
         val next = if (b.status == BusinessStatus.OPEN || b.status == BusinessStatus.ON_BREAK) state.value.waiting.firstOrNull() else null
-        queue.complete(b.id, token.id, next)
+        queue.complete(b.id, token.id, next, paidBy)
     }
 
     fun callNext() = run("call-next") {
@@ -320,17 +333,19 @@ class DashboardViewModel @Inject constructor(
 
     fun removeWaiting(token: QueueToken) = run(token.id) { biz()?.let { queue.markNoShow(it.id, token.id) } }
 
-    fun addWalkIn(service: Service?, label: String) = run("walk-in") {
+    fun addWalkIn(service: Service?, label: String, staff: com.sabil.qnow.domain.model.Staff? = null) = run("walk-in") {
         val b = biz() ?: return@run
-        val number = queue.addWalkIn(b, service, label)
+        val number = queue.addWalkIn(b, service, label, staff)
         message.value = "Walk-in token #$number added"
     }
 
     fun setStatus(status: BusinessStatus) = run("status") { businesses.setStatus(status) }
 
+    /** Going above the shop's chair count adds chairs, so the owner never has to open the edit form. */
     fun setActiveChairs(count: Int) = run("chairs") {
         val b = biz() ?: return@run
-        businesses.setActiveChairs(count.coerceIn(1, b.chairs))
+        val active = count.coerceIn(1, MAX_CHAIRS)
+        businesses.setChairs(active, maxOf(b.chairs, active))
     }
 
     fun consumeMessage() { message.value = null }

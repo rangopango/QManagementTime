@@ -24,6 +24,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
@@ -88,7 +93,7 @@ import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DashboardScreen(onEdit: () -> Unit, onSignOut: () -> Unit, vm: DashboardViewModel = hiltViewModel()) {
+fun DashboardScreen(onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () -> Unit = {}, onPoster: () -> Unit = {}, vm: DashboardViewModel = hiltViewModel()) {
     val s by vm.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var walkIn by remember { mutableStateOf(false) }
@@ -98,19 +103,38 @@ fun DashboardScreen(onEdit: () -> Unit, onSignOut: () -> Unit, vm: DashboardView
     LaunchedEffect(s.message) { s.message?.let { snackbar.showSnackbar(it); vm.consumeMessage() } }
 
     val live = s.live
+    val context = androidx.compose.ui.platform.LocalContext.current
+    /** Ring an app customer from inside QNow; null for walk-ins (no app to ring). */
+    fun callFor(t: QueueToken): (() -> Unit)? {
+        val holder = s.holders[t.id] ?: return null
+        val customerId = holder.customerId ?: return null
+        val biz = live?.business ?: return null
+        return {
+            com.sabil.qnow.ui.call.CallActivity.callCustomer(context, biz.id, t.id, customerId, biz.name, holder.label.ifBlank { "Customer" }, t.number)
+        }
+    }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         LazyColumn(contentPadding = PaddingValues(bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(Space.lg)) {
-            item { DashboardHeader(s, vm, onEdit, onSignOut) }
+            item { DashboardHeader(s, vm, onEdit, onSignOut, onDisplay, onPoster) }
             if (s.loading || live == null) {
                 item { ShimmerList(3, 120.dp, Modifier.padding(horizontal = Space.screen)) }
                 return@LazyColumn
             }
-            item {
-                Row(Modifier.padding(horizontal = Space.screen), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    StatTile("${s.waiting.size}", "waiting", Modifier.weight(1f))
-                    StatTile(formatMinutes(live.summary.newcomerWaitMinutes), "wait for new", Modifier.weight(1f))
-                    ChairsTile(live.business.activeChairs, live.business.chairs, vm::setActiveChairs, Modifier.weight(1f))
+            // On a break or closed: say so big and clear in the middle, so nobody misses it.
+            if (live.business.status != BusinessStatus.OPEN) {
+                item {
+                    NotOpenPanel(live.business.status, onOpen = { vm.setStatus(BusinessStatus.OPEN) }, Modifier.padding(horizontal = Space.screen))
                 }
+                if (s.inChair.isEmpty() && s.waiting.isEmpty()) return@LazyColumn
+                item { SectionHeader("Still in your queue", Modifier.padding(horizontal = Space.screen)) }
+            } else {
+                item {
+                    Row(Modifier.padding(horizontal = Space.screen), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        StatTile("${s.waiting.size}", "waiting", Modifier.weight(1f))
+                        StatTile(formatMinutes(live.summary.newcomerWaitMinutes), "wait for new", Modifier.weight(1f))
+                    }
+                }
+                item { ChairsTile(live.business.activeChairs, vm::setActiveChairs, Modifier.padding(horizontal = Space.screen)) }
             }
             item { SectionHeader("In the chair", Modifier.padding(horizontal = Space.screen)) }
             if (s.inChair.isEmpty()) {
@@ -131,10 +155,12 @@ fun DashboardScreen(onEdit: () -> Unit, onSignOut: () -> Unit, vm: DashboardView
                     now = now,
                     busy = t.id in s.busy,
                     nextNumber = s.waiting.firstOrNull()?.number,
-                    onDone = { vm.doneAndNext(t) },
+                    onDone = { paid -> vm.doneAndNext(t, paid) },
                     onNoShow = { vm.noShow(t) },
                     onArrived = { vm.arrived(t) },
                     onSkip = { vm.noShowNow(t) },
+                    onCallAgain = { vm.callAgain(t) },
+                    onPhone = callFor(t),
                     modifier = Modifier.padding(horizontal = Space.screen).animateItem(),
                 )
             }
@@ -168,6 +194,7 @@ fun DashboardScreen(onEdit: () -> Unit, onSignOut: () -> Unit, vm: DashboardView
                     label = s.holders[t.id]?.label,
                     waitMinutes = live.summary.estimates[t.id]?.waitMinutes,
                     onRemove = { vm.removeWaiting(t) },
+                    onPhone = callFor(t),
                     modifier = Modifier.padding(horizontal = Space.screen).animateItem(),
                 )
             }
@@ -190,16 +217,35 @@ fun DashboardScreen(onEdit: () -> Unit, onSignOut: () -> Unit, vm: DashboardView
     if (walkIn && live != null) {
         WalkInSheet(
             services = live.business.services,
+            staff = live.business.staff,
             onDismiss = { walkIn = false },
-            onAdd = { service, label -> vm.addWalkIn(service, label); walkIn = false },
+            onAdd = { service, label, staff -> vm.addWalkIn(service, label, staff); walkIn = false },
         )
     }
 }
 
 @Composable
-private fun DashboardHeader(s: DashboardState, vm: DashboardViewModel, onEdit: () -> Unit, onSignOut: () -> Unit) {
+private fun DashboardHeader(s: DashboardState, vm: DashboardViewModel, onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () -> Unit, onPoster: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    val voiceOn by vm.voiceOn.collectAsStateWithLifecycle()
+    // Break / Closed stop all new customers, so ask once before switching.
+    var confirm by remember { mutableStateOf<BusinessStatus?>(null) }
     val biz = s.live?.business
+    confirm?.let { target ->
+        val onBreak = target == BusinessStatus.ON_BREAK
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirm = null },
+            icon = { Icon(if (onBreak) Icons.Rounded.Coffee else Icons.Rounded.DoNotDisturbOn, null) },
+            title = { Text(if (onBreak) "Take a break?" else "Close the shop?") },
+            text = { Text("New customers will NOT be able to book until you open again.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { vm.setStatus(target); confirm = null }) {
+                    Text(if (onBreak) "Yes, take a break" else "Yes, close")
+                }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = null }) { Text("No, stay open") } },
+        )
+    }
     Box(Modifier.fillMaxWidth().background(QNowTheme.extended.heroGradient)) {
         Column(Modifier.statusBarsPadding().padding(start = Space.screen, end = Space.sm, top = Space.sm, bottom = Space.xl)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -214,6 +260,13 @@ private fun DashboardHeader(s: DashboardState, vm: DashboardViewModel, onEdit: (
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Menu", tint = Color.White) }
                     DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(if (voiceOn) "Voice calling: ON" else "Voice calling: OFF") },
+                            leadingIcon = { Icon(if (voiceOn) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff, null) },
+                            onClick = { vm.setVoice(!voiceOn); menu = false },
+                        )
+                        DropdownMenuItem(text = { Text("TV / wall screen") }, leadingIcon = { Icon(Icons.Rounded.Tv, null) }, onClick = { menu = false; onDisplay() })
+                        DropdownMenuItem(text = { Text("QR poster for your door") }, leadingIcon = { Icon(Icons.Rounded.QrCode2, null) }, onClick = { menu = false; onPoster() })
                         DropdownMenuItem(text = { Text("Edit profile, services & hours") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { menu = false; onEdit() })
                         DropdownMenuItem(text = { Text("Sign out") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Logout, null) }, onClick = { menu = false; onSignOut() })
                     }
@@ -231,7 +284,12 @@ private fun DashboardHeader(s: DashboardState, vm: DashboardViewModel, onEdit: (
                         val selected = biz.status == status
                         SegmentedButton(
                             selected = selected,
-                            onClick = { vm.setStatus(status) },
+                            onClick = {
+                                if (status == biz.status) Unit
+                                // Break switches at once (the big notice shows it); only Closed asks first.
+                                else if (status != BusinessStatus.CLOSED) vm.setStatus(status)
+                                else confirm = status
+                            },
                             shape = SegmentedButtonDefaults.itemShape(i, options.size),
                             icon = { Icon(icon, null, Modifier.size(18.dp)) },
                             colors = SegmentedButtonDefaults.colors(
@@ -260,26 +318,66 @@ private fun StatTile(value: String, label: String, modifier: Modifier = Modifier
     }
 }
 
+/** Chairs working right now, with big − and + buttons. + adds a new chair when all are in use. */
 @Composable
-private fun ChairsTile(active: Int, total: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier) {
-    QCard(modifier) {
-        Column(Modifier.padding(Space.md)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("$active", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
-                Text("/$total", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.weight(1f))
-                if (total > 1) {
-                    Text(
-                        "−", style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.clip(CircleShape).clickable(enabled = active > 1) { onChange(active - 1) }.padding(horizontal = 6.dp),
-                    )
-                    Text(
-                        "+", style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.clip(CircleShape).clickable(enabled = active < total) { onChange(active + 1) }.padding(horizontal = 6.dp),
-                    )
-                }
+private fun ChairsTile(active: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier) {
+    QCard(modifier.fillMaxWidth()) {
+        Row(Modifier.padding(Space.md), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.EventSeat, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(Space.md))
+            Column(Modifier.weight(1f)) {
+                Text("$active", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+                Text(if (active == 1) "chair working" else "chairs working", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("chairs active", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            RoundStepButton("−", enabled = active > 1, label = "Remove a chair") { onChange(active - 1) }
+            Spacer(Modifier.width(Space.md))
+            RoundStepButton("+", enabled = active < MAX_CHAIRS, label = "Add a chair") { onChange(active + 1) }
+        }
+    }
+}
+
+const val MAX_CHAIRS = 50
+
+@Composable
+private fun RoundStepButton(symbol: String, enabled: Boolean, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(56.dp).clip(CircleShape)
+            .background(if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(enabled = enabled, onClickLabel = label, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(symbol, style = MaterialTheme.typography.headlineMedium, color = if (enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Big, impossible-to-miss notice when the shop is on a break or closed, with one big Open button. */
+@Composable
+private fun NotOpenPanel(status: BusinessStatus, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val onBreak = status == BusinessStatus.ON_BREAK
+    val color = if (onBreak) QNowTheme.extended.onBreak else MaterialTheme.colorScheme.error
+    QCard(modifier.fillMaxWidth(), color = color.copy(alpha = 0.14f)) {
+        Column(Modifier.padding(horizontal = Space.lg, vertical = Space.xl), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(96.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+                Icon(if (onBreak) Icons.Rounded.Coffee else Icons.Rounded.DoNotDisturbOn, null, Modifier.size(56.dp), tint = Color.White)
+            }
+            Spacer(Modifier.height(Space.lg))
+            Text(
+                if (onBreak) "You are on a break" else "You are closed",
+                style = MaterialTheme.typography.headlineLarge, color = color,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Spacer(Modifier.height(Space.sm))
+            Text(
+                if (onBreak) "Customers can still book. They see that you're on a break, and they wait in line below."
+                else "Customers can't book a token now. Nobody new will come until you open.",
+                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Spacer(Modifier.height(Space.xl))
+            PrimaryButton(
+                "Open my shop", onClick = onOpen, icon = Icons.Rounded.Storefront, height = 72.dp,
+                containerColor = QNowTheme.extended.open, contentColor = Color.White, modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -292,10 +390,12 @@ private fun ServingCard(
     now: Long,
     busy: Boolean,
     nextNumber: Int?,
-    onDone: () -> Unit,
+    onDone: (com.sabil.qnow.domain.model.PaidBy) -> Unit,
     onNoShow: () -> Unit,
     onArrived: () -> Unit,
     onSkip: () -> Unit,
+    onCallAgain: () -> Unit,
+    onPhone: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val grace = token.status == TokenStatus.GRACE
@@ -310,10 +410,12 @@ private fun ServingCard(
                 Column(Modifier.weight(1f)) {
                     Text(label ?: "Customer", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        listOfNotNull(token.serviceName, "~${token.durationMinutes} min").joinToString(" · "),
+                        listOfNotNull(token.serviceName, "~${token.durationMinutes} min", token.staffName?.let { "wants $it" }).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                IconButton(onClick = onCallAgain) { Icon(Icons.AutoMirrored.Rounded.VolumeUp, "Call #${token.number} again", tint = MaterialTheme.colorScheme.primary) }
+                if (onPhone != null) IconButton(onClick = onPhone) { Icon(Icons.Rounded.Call, "Phone this customer", tint = QNowTheme.extended.open) }
                 if (grace) {
                     val left = (((token.graceEndsAtMillis ?: now) - now) / 1000).coerceAtLeast(0)
                     Pill("%d:%02d left".format(left / 60, left % 60), QNowTheme.extended.onBreak, live = true)
@@ -335,10 +437,23 @@ private fun ServingCard(
                     }
                 }
             } else {
+                // How they paid, picked before Done. Cash is the default, so busy staff can just tap Done.
+                var paid by remember(token.id) { mutableStateOf(com.sabil.qnow.domain.model.PaidBy.CASH) }
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Paid by", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    com.sabil.qnow.domain.model.PaidBy.entries.forEach { p ->
+                        FilterChip(
+                            paid == p, onClick = { paid = p },
+                            label = { Text(if (p == com.sabil.qnow.domain.model.PaidBy.CASH) "💵 Cash" else "📱 UPI", style = MaterialTheme.typography.titleSmall) },
+                            shape = CircleShape,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(Space.sm))
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     PrimaryButton(
                         if (nextNumber != null) "Done · Next #$nextNumber" else "Mark done",
-                        onClick = onDone,
+                        onClick = { onDone(paid) },
                         icon = Icons.Rounded.Check,
                         loading = busy,
                         height = 64.dp,
@@ -356,7 +471,7 @@ private fun ServingCard(
 }
 
 @Composable
-private fun WaitingRow(token: QueueToken, label: String?, waitMinutes: Int?, onRemove: () -> Unit, modifier: Modifier = Modifier) {
+private fun WaitingRow(token: QueueToken, label: String?, waitMinutes: Int?, onRemove: () -> Unit, onPhone: (() -> Unit)? = null, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
     QCard(modifier.fillMaxWidth()) {
         Row(Modifier.padding(start = Space.lg, top = Space.sm, bottom = Space.sm, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -370,10 +485,11 @@ private fun WaitingRow(token: QueueToken, label: String?, waitMinutes: Int?, onR
                     }
                 }
                 Text(
-                    listOfNotNull(token.serviceName, waitMinutes?.let { "in ~${formatMinutes(it)}" }).joinToString(" · "),
+                    listOfNotNull(token.serviceName, token.staffName?.let { "wants $it" }, waitMinutes?.let { "in ~${formatMinutes(it)}" }).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (onPhone != null) IconButton(onClick = onPhone) { Icon(Icons.Rounded.Call, "Phone this customer", tint = QNowTheme.extended.open) }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Options for #${token.number}") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
@@ -386,9 +502,15 @@ private fun WaitingRow(token: QueueToken, label: String?, waitMinutes: Int?, onR
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun WalkInSheet(services: List<Service>, onDismiss: () -> Unit, onAdd: (Service?, String) -> Unit) {
+private fun WalkInSheet(
+    services: List<Service>,
+    staff: List<com.sabil.qnow.domain.model.Staff>,
+    onDismiss: () -> Unit,
+    onAdd: (Service?, String, com.sabil.qnow.domain.model.Staff?) -> Unit,
+) {
     var label by remember { mutableStateOf("") }
     var service by remember { mutableStateOf(services.firstOrNull()) }
+    var worker by remember { mutableStateOf<com.sabil.qnow.domain.model.Staff?>(null) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = Space.screen).padding(bottom = Space.xl).navigationBarsPadding()) {
             Text("Add a walk-in", style = MaterialTheme.typography.headlineSmall)
@@ -413,8 +535,17 @@ private fun WalkInSheet(services: List<Service>, onDismiss: () -> Unit, onAdd: (
                     }
                 }
             }
+            if (staff.isNotEmpty()) {
+                Spacer(Modifier.height(Space.md))
+                Text("Barber", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(Space.sm))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    FilterChip(worker == null, onClick = { worker = null }, label = { Text("Anyone") }, shape = CircleShape)
+                    staff.forEach { st -> FilterChip(worker?.id == st.id, onClick = { worker = st }, label = { Text(st.name) }, shape = CircleShape) }
+                }
+            }
             Spacer(Modifier.height(Space.xl))
-            PrimaryButton("Issue token", onClick = { onAdd(service, label) }, icon = Icons.Rounded.PersonAdd, modifier = Modifier.fillMaxWidth())
+            PrimaryButton("Issue token", onClick = { onAdd(service, label, worker) }, icon = Icons.Rounded.PersonAdd, modifier = Modifier.fillMaxWidth())
         }
     }
 }

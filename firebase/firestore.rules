@@ -63,7 +63,12 @@ service cloud.firestore {
       return d.keys().hasOnly([
           'ownerId', 'name', 'category', 'address', 'lat', 'lng', 'geohash', 'photoIds', 'thumbnail',
           'services', 'hours', 'chairs', 'activeChairs', 'status', 'publicPhone', 'ratingSum',
-          'ratingCount', 'utcOffsetMinutes', 'graceMinutes', 'queue', 'createdAt', 'updatedAt', 'currency', 'sponsor'])
+          'ratingCount', 'utcOffsetMinutes', 'graceMinutes', 'queue', 'createdAt', 'updatedAt', 'currency', 'sponsor', 'staff',
+          'loyaltyEvery', 'loyaltyReward', 'upiId'])
+        && (d.get('staff', []) is list && d.get('staff', []).size() <= 20)
+        && (d.get('loyaltyEvery', 0) is int && d.get('loyaltyEvery', 0) >= 0 && d.get('loyaltyEvery', 0) <= 50)
+        && optionalShortString(d.get('loyaltyReward', null), 60)
+        && optionalShortString(d.get('upiId', null), 60)
         && isShortString(d.name, 80) && d.name.size() > 0
         && d.category in ['BARBER', 'SALON', 'PARLOUR', 'CAR_WASH', 'CLINIC', 'OTHER']
         && isShortString(d.address, 300)
@@ -112,7 +117,11 @@ service cloud.firestore {
           && refId == data().businessId + '_' + data().tokenId
           && data().reviewed == false
           && getAfter(holderDoc(data().businessId, data().tokenId)).data.customerId == uid;
-        allow update: if isUser(uid) && onlyChanged(['reviewed']) && data().reviewed == true;
+        allow update: if isUser(uid) && (
+          (onlyChanged(['reviewed']) && data().reviewed == true)
+          // A finished visit counts towards the shop's loyalty card, only once the shop marked it done.
+          || (onlyChanged(['done']) && data().done == true
+              && get(tokenDoc(resource.data.businessId, resource.data.tokenId)).data.status == 'DONE'));
       }
 
       match /activeTokens/{bizId} {
@@ -147,8 +156,8 @@ service cloud.firestore {
             || (data().sponsor.keys().hasOnly(['audience', 'until', 'sponsor'])
               && validAudience(data().sponsor.audience) && data().sponsor.until is timestamp
               && optionalShortString(data().sponsor.get('sponsor', null), 60))))
-        // A customer takes the next token while the business is open.
-        || (onlyChanged(['queue']) && resource.data.status == 'OPEN' && validQueueStep(bizId))
+        // A customer takes the next token while the business is open or on a short break.
+        || (onlyChanged(['queue']) && resource.data.status in ['OPEN', 'ON_BREAK'] && validQueueStep(bizId))
         // A customer's review moves the rating totals by exactly their rating.
         || (onlyChanged(['ratingSum', 'ratingCount'])
           && !exists(reviewDoc(bizId, request.auth.uid))
@@ -164,7 +173,10 @@ service cloud.firestore {
 
         allow create: if signedIn()
           && data().keys().hasOnly(['dayKey', 'number', 'status', 'serviceId', 'serviceName',
-                                    'durationMinutes', 'source', 'createdAt'])
+                                    'durationMinutes', 'source', 'createdAt', 'price', 'staffId', 'staffName'])
+          && (data().get('price', 0) is number && data().get('price', 0) >= 0)
+          && optionalShortString(data().get('staffId', null), 64)
+          && optionalShortString(data().get('staffName', null), 40)
           && tokenId == string(data().dayKey) + '-' + string(data().number)
           && getAfter(bizDoc(bizId)).data.queue.dayKey == data().dayKey
           && getAfter(bizDoc(bizId)).data.queue.lastNumber == data().number
@@ -262,17 +274,98 @@ service cloud.firestore {
       allow create, update: if isAdmin()
         && data().keys().hasOnly(['title', 'subtitle', 'ctaLabel', 'imageUrl', 'targetBusinessId', 'audience', 'area',
                                   'startsAt', 'endsAt', 'sponsor', 'priority', 'active', 'views', 'taps', 'createdAt', 'updatedAt',
-                                  'action', 'linkUrl'])
+                                  'action', 'linkUrl', 'ownerId'])
         && data().get('action', 'NONE') in ['NONE', 'SHOP', 'LOOKS', 'MAP', 'LINK']
         && (data().get('linkUrl', null) == null || (isShortString(data().linkUrl, 300) && data().linkUrl.matches('https://.*')))
         && isShortString(data().title, 60) && optionalShortString(data().get('subtitle', null), 120)
         && validAudience(data().get('audience', 'ALL'));
       allow delete: if isAdmin();
+
+      // A shop's own offer: it always opens that shop, runs at most 31 days, and is saved
+      // switched OFF. Only the QNow team can switch it on (above), so nothing goes live unchecked.
+      function validShopOffer() {
+        let d = request.resource.data;
+        return isShortString(d.title, 60) && d.title.size() > 0
+          && optionalShortString(d.get('subtitle', null), 120)
+          && isShortString(d.ctaLabel, 20)
+          && optionalShortString(d.get('sponsor', null), 60)
+          && validAudience(d.audience)
+          && d.endsAt is timestamp && d.endsAt <= request.time + duration.value(31, 'd')
+          && d.active == false;
+      }
+      allow create: if signedIn() && exists(bizDoc(request.auth.uid))
+        && data().keys().hasOnly(['title', 'subtitle', 'ctaLabel', 'audience', 'startsAt', 'endsAt', 'sponsor', 'active',
+                                  'updatedAt', 'ownerId', 'targetBusinessId', 'action', 'priority', 'views', 'taps', 'createdAt'])
+        && data().ownerId == request.auth.uid && data().targetBusinessId == request.auth.uid
+        && data().action == 'SHOP' && data().priority == 50 && data().views == 0 && data().taps == 0
+        && validShopOffer();
+      allow update: if signedIn() && resource.data.get('ownerId', null) == request.auth.uid
+        && onlyChanged(['title', 'subtitle', 'ctaLabel', 'audience', 'startsAt', 'endsAt', 'sponsor', 'active', 'updatedAt'])
+        && validShopOffer();
+      allow delete: if signedIn() && resource.data.get('ownerId', null) == request.auth.uid;
       // Anyone signed in may add exactly 1 to the view or tap total, nothing else.
       allow update: if signedIn() && (
         (onlyChanged(['views']) && data().views == resource.data.get('views', 0) + 1)
         || (onlyChanged(['taps']) && data().taps == resource.data.get('taps', 0) + 1)
       );
+    }
+
+    // ---------- WhatsApp updates ----------
+    // QNow's WhatsApp number (not secret). Written from the console / CLI only.
+    match /settings/{doc} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+    // One-time codes linking a customer's WhatsApp message to their token. Customers can only
+    // create a code for their own token; nobody can read them back from the app. The QNow sender
+    // (server, admin access) reads them and stores the phone number that sent the code.
+    match /waLinks/{code} {
+      allow create: if signedIn()
+        && code.matches('[A-Z2-9]{8}')
+        && data().keys().hasOnly(['uid', 'businessId', 'tokenId', 'createdAt'])
+        && data().uid == request.auth.uid
+        && isShortString(data().businessId, 128) && isShortString(data().tokenId, 64)
+        && get(holderDoc(data().businessId, data().tokenId)).data.customerId == request.auth.uid
+        && data().createdAt == request.time;
+      allow read, update, delete: if false;
+    }
+
+    // ---------- in-app voice calls (shop ↔ customer, no phone numbers shared) ----------
+    // Only a shop owner can ring, and only the customer holding that token in its queue.
+    // The voice goes phone-to-phone; these documents only carry the connection set-up.
+    match /calls/{callId} {
+      function party() {
+        return signedIn() && (resource.data.customerId == request.auth.uid || isBizOwner(resource.data.businessId));
+      }
+      allow read: if party();
+      allow create: if signedIn()
+        && data().keys().hasOnly(['businessId', 'tokenId', 'customerId', 'callerId', 'shopName', 'customerLabel',
+                                  'tokenNumber', 'status', 'offer', 'createdAt'])
+        && isBizOwner(data().businessId)
+        && data().callerId == request.auth.uid
+        && data().customerId is string
+        && get(holderDoc(data().businessId, data().tokenId)).data.customerId == data().customerId
+        && data().status == 'RINGING'
+        && isShortString(data().offer, 20000)
+        && isShortString(data().shopName, 80) && isShortString(data().customerLabel, 40)
+        && data().createdAt == request.time;
+      allow update: if party()
+        && onlyChanged(['answer', 'status', 'endedAt'])
+        && data().status in ['RINGING', 'ACCEPTED', 'ENDED', 'DECLINED', 'MISSED']
+        && (!changed('answer') || isShortString(data().answer, 20000));
+      allow delete: if false;
+
+      match /{side}/{candidateId} {
+        function callParty() {
+          let c = get(/databases/$(database)/documents/calls/$(callId)).data;
+          return signedIn() && (c.customerId == request.auth.uid || isBizOwner(c.businessId));
+        }
+        allow read: if side in ['callerCandidates', 'calleeCandidates'] && callParty();
+        allow create: if side in ['callerCandidates', 'calleeCandidates'] && callParty()
+          && data().keys().hasOnly(['sdpMid', 'sdpMLineIndex', 'sdp'])
+          && isShortString(data().sdp, 2000);
+        allow update, delete: if false;
+      }
     }
 
     // Who is on the QNow team. Read your own entry only; written from the console / CLI.

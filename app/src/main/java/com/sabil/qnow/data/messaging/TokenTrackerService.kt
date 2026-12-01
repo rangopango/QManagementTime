@@ -9,6 +9,7 @@ import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.sabil.qnow.domain.model.TokenStatus
+import com.sabil.qnow.domain.model.isLiveToday
 import com.sabil.qnow.domain.queue.ObserveLiveBusiness
 import com.sabil.qnow.domain.repository.QueueRepository
 import dagger.hilt.android.AndroidEntryPoint
@@ -35,6 +36,7 @@ class TokenTrackerService : Service() {
     @Inject lateinit var queue: QueueRepository
     @Inject lateinit var observeLive: ObserveLiveBusiness
     @Inject lateinit var notifier: QueueNotifier
+    @Inject lateinit var calls: com.sabil.qnow.data.call.IncomingCallWatcher
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
@@ -64,6 +66,8 @@ class TokenTrackerService : Service() {
     }
 
     private fun follow(businessId: String, tokenId: String) {
+        // While the customer holds a live token this service keeps the app alive, so shop calls ring.
+        calls.start()
         job?.cancel()
         job = scope.launch {
             combine(queue.observeToken(businessId, tokenId), observeLive(businessId)) { token, live -> token to live }
@@ -71,12 +75,18 @@ class TokenTrackerService : Service() {
                 .collect { (token, live) ->
                     if (token == null || live == null) return@collect
                     val name = live.business.name
-                    if (!token.status.isActive) {
+                    if (!token.isLiveToday()) {
+                        if (token.status == TokenStatus.DONE) {
+                            // A finished visit: stamp the loyalty card and plan the "come back" reminder.
+                            runCatching { queue.markVisitDone(businessId, tokenId) }
+                            ComeBackReminder.schedule(this@TokenTrackerService, businessId, tokenId, name)
+                        }
                         stopTracking(); return@collect
                     }
                     val estimate = live.summary.estimates[token.id]
                     val due = when {
                         token.status == TokenStatus.SERVING || token.status == TokenStatus.GRACE -> QueueAlert.YOUR_TURN
+                        token.status == TokenStatus.WAITING && estimate?.peopleAhead == 0 -> QueueAlert.NEXT
                         (estimate?.waitMinutes ?: Int.MAX_VALUE) <= 5 -> QueueAlert.FIVE_MINUTES
                         (estimate?.waitMinutes ?: Int.MAX_VALUE) <= 15 -> QueueAlert.FIFTEEN_MINUTES
                         else -> null

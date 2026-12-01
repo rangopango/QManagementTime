@@ -5,7 +5,7 @@
 <h3>Live queue management for barbers, salons and parlours.<br/>Built to grow into car washes, clinics and any business with a line.</h3>
 
 <p>
-  <a href="https://github.com/rangopango/QManagementTime/raw/main/downloads/QNow-2.0.0.apk"><img src="https://img.shields.io/badge/Download-QNow%202.0.0-5B3DF5?style=for-the-badge&logo=android&logoColor=white" alt="Download QNow 2.0.0" /></a>
+  <a href="https://github.com/rangopango/QManagementTime/raw/main/downloads/QNow-2.1.0.apk"><img src="https://img.shields.io/badge/Download-QNow%202.1.0-5B3DF5?style=for-the-badge&logo=android&logoColor=white" alt="Download QNow 2.1.0" /></a>
 </p>
 
 <p>
@@ -15,7 +15,7 @@
 <p><b>⭐ Like QNow? Tap the Star button at the top of this page. It helps more shops find it.</b></p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-2.0.0-5B3DF5" alt="Version 2.0.0" />
+  <img src="https://img.shields.io/badge/version-2.1.0-5B3DF5" alt="Version 2.1.0" />
   <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
@@ -49,7 +49,7 @@ Waiting rooms waste everyone's time. With QNow, customers book a token from thei
 
 | | |
 |---|---|
-| **Latest** | [**QNow 2.0.0**](https://github.com/rangopango/QManagementTime/raw/main/downloads/QNow-2.0.0.apk) |
+| **Latest** | [**QNow 2.1.0**](https://github.com/rangopango/QManagementTime/raw/main/downloads/QNow-2.1.0.apk) |
 | **Size** | 67.9 MB |
 | **Requires** | Android 8.0 (Oreo) or newer |
 | **SHA-256** | `DEFC9D6A6E56D0C688E166B291801F37A5F54D1D0AAD7287929CE8C5FE4BA845` |
@@ -182,7 +182,28 @@ firebase/            Firestore security rules and indexes
 The newest version is always first. Tap a version to see what changed and download it. Every older version stays here, so you can always go back.
 
 <details open>
-<summary><b>QNow 2.0.0</b> · latest · November 2026</summary>
+<summary><b>QNow 2.1.0</b> · latest · December 2026</summary>
+
+<br/>
+
+The seller update: everything a shop needs in one app.
+
+- **Seller tabs**: Queue, Summary, Offers & rewards, Staff and Profile
+- **Earnings summary**: today's cash and UPI totals, customers served, no-shows, busiest time, per-barber totals, and history up to all time
+- **Staff**: add barbers with photos of their work; customers can choose who cuts their hair
+- **Loyalty card**: stamps for every visit (for example, every 10th haircut free) and a "time for your next visit" reminder
+- **Pay by UPI** from the customer's own UPI app, straight to the shop
+- **In-app calls**: the shop can call a customer without either side seeing a phone number
+- **Voice calling and TV screen**: numbers are called out loud, and a big "Now serving" board for the shop wall
+- **QR door poster** so walk-ins can get a token
+- **Shop offers** on the home screen, plus a big, clear Break / Closed notice for busy staff
+
+**[⬇ Download QNow 2.1.0](https://github.com/rangopango/QManagementTime/raw/main/downloads/QNow-2.1.0.apk)** · Android 8.0+ · SHA-256 `183A7D2DF0F1D5CF6795E2280D9058C7FD1E901D0F5A8EEA6D30E3104F1361B4`
+
+</details>
+
+<details>
+<summary><b>QNow 2.0.0</b> · November 2026</summary>
 
 <br/>
 

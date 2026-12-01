@@ -18,6 +18,7 @@ import com.sabil.qnow.domain.model.BusinessStatus
 import com.sabil.qnow.domain.model.MyTokenRef
 import com.sabil.qnow.domain.model.QueueToken
 import com.sabil.qnow.domain.model.Service
+import com.sabil.qnow.domain.model.Staff
 import com.sabil.qnow.domain.model.TokenHolder
 import com.sabil.qnow.domain.model.TokenSource
 import com.sabil.qnow.domain.model.TokenStatus
@@ -68,7 +69,7 @@ class FirestoreQueueRepository @Inject constructor(
      * is "{day}-{number}", so a duplicate number can't be written even by a modified client
      * (firestore.rules checks the counter and the id together).
      */
-    override suspend fun bookToken(business: Business, service: Service?, forName: String?): MyTokenRef {
+    override suspend fun bookToken(business: Business, service: Service?, forName: String?, staff: Staff?): MyTokenRef {
         val uid = uid()
         val label = (forName?.trim()?.takeIf { it.isNotBlank() }
             ?: auth.currentUser?.displayName?.substringBefore(' ')?.takeIf { it.isNotBlank() }
@@ -78,13 +79,15 @@ class FirestoreQueueRepository @Inject constructor(
 
         val ref = db.runTransaction { tx ->
             val biz = tx.get(bizRef).toBusiness() ?: throw BusinessNotOpenException()
-            if (biz.status != BusinessStatus.OPEN) throw BusinessNotOpenException()
+            if (biz.status == BusinessStatus.CLOSED) throw BusinessNotOpenException()
             val lock = tx.get(lockRef)
             lock.getString("tokenId")?.let { heldId ->
                 val held = tx.get(tokens(business.id).document(heldId)).toToken(business.id)
-                if (held != null && held.status.isActive) throw AlreadyInQueueException()
+                // A token left "waiting" from an earlier day is over and doesn't block today.
+                val today = DayKey.of(System.currentTimeMillis(), biz.utcOffsetMinutes)
+                if (held != null && held.status.isActive && held.dayKey >= today) throw AlreadyInQueueException()
             }
-            val created = issue(tx, biz, service, TokenSource.APP)
+            val created = issue(tx, biz, service, TokenSource.APP, staff)
             tx.set(holders(business.id).document(created.id), mapOf(
                 "customerId" to uid,
                 "label" to label,
@@ -106,10 +109,12 @@ class FirestoreQueueRepository @Inject constructor(
 
     private data class Issued(val id: String, val number: Int, val dayKey: Long)
 
-    private fun issue(tx: Transaction, biz: Business, service: Service?, source: TokenSource): Issued {
+    private fun issue(tx: Transaction, biz: Business, service: Service?, source: TokenSource, staff: Staff?): Issued {
         val dayKey = DayKey.of(System.currentTimeMillis(), biz.utcOffsetMinutes)
         val number = if (biz.queue.dayKey == dayKey) biz.queue.lastNumber + 1 else 1
         val id = DayKey.tokenId(dayKey, number)
+        // Only a worker who still works here can be asked for.
+        val worker = staff?.takeIf { s -> biz.staff.any { it.id == s.id } }
         tx.update(db.business(biz.id), "queue", mapOf("dayKey" to dayKey, "lastNumber" to number))
         tx.set(tokens(biz.id).document(id), mapOf(
             "dayKey" to dayKey,
@@ -118,6 +123,9 @@ class FirestoreQueueRepository @Inject constructor(
             "serviceId" to service?.id,
             "serviceName" to service?.name,
             "durationMinutes" to (service?.durationMinutes ?: biz.averageServiceMinutes),
+            "price" to (service?.price ?: 0.0),
+            "staffId" to worker?.id,
+            "staffName" to worker?.name,
             "source" to source.name,
             "createdAt" to FieldValue.serverTimestamp(),
         ))
@@ -131,14 +139,32 @@ class FirestoreQueueRepository @Inject constructor(
         )).await()
     }
 
+    override suspend fun markVisitDone(businessId: String, tokenId: String) {
+        me().collection(Paths.MY_TOKENS).document("${businessId}_$tokenId").update("done", true).await()
+    }
+
+    /** Two equality filters only, so Firestore needs no extra index. */
+    override fun observeVisitCount(businessId: String): Flow<Int> =
+        me().collection(Paths.MY_TOKENS)
+            .whereEqualTo("businessId", businessId)
+            .whereEqualTo("done", true)
+            .observe()
+            .map { it.size() }
+
     override fun observeHolders(businessId: String, dayKey: Long): Flow<Map<String, TokenHolder>> =
         holders(businessId).whereEqualTo("dayKey", dayKey).observe()
             .map { snap -> snap.documents.associate { it.id to it.toHolder() } }
 
-    override suspend fun addWalkIn(business: Business, service: Service?, label: String): Int =
+    override fun observeHistory(businessId: String, fromDayKey: Long): Flow<List<QueueToken>> =
+        tokens(businessId)
+            .whereGreaterThanOrEqualTo("dayKey", fromDayKey)
+            .observe()
+            .map { snap -> snap.documents.mapNotNull { it.toToken(businessId) } }
+
+    override suspend fun addWalkIn(business: Business, service: Service?, label: String, staff: Staff?): Int =
         db.runTransaction { tx ->
             val biz = tx.get(db.business(business.id)).toBusiness() ?: error("Business not found")
-            val issued = issue(tx, biz, service, TokenSource.WALK_IN)
+            val issued = issue(tx, biz, service, TokenSource.WALK_IN, staff)
             tx.set(holders(business.id).document(issued.id), mapOf(
                 "customerId" to null,
                 "label" to label.trim().ifBlank { "Walk-in" }.take(40),
@@ -147,11 +173,12 @@ class FirestoreQueueRepository @Inject constructor(
             issued.number
         }.await()
 
-    override suspend fun complete(businessId: String, tokenId: String, next: QueueToken?) {
+    override suspend fun complete(businessId: String, tokenId: String, next: QueueToken?, paidBy: com.sabil.qnow.domain.model.PaidBy?) {
         db.runBatch { b ->
             b.update(tokens(businessId).document(tokenId), mapOf(
                 "status" to TokenStatus.DONE.name,
                 "completedAt" to FieldValue.serverTimestamp(),
+                "paidBy" to paidBy?.name,
             ))
             if (next != null) b.update(tokens(businessId).document(next.id), serving())
         }.await()

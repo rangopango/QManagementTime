@@ -290,7 +290,7 @@ fun AiStyleScreen(onFindBarber: () -> Unit, onLiveMirror: () -> Unit = {}, vm: A
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.AddAPhoto, null, tint = Color.White, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Live mirror", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                        Text("Style camera", color = Color.White, style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }

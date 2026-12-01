@@ -85,6 +85,19 @@ interface BusinessRepository {
     suspend fun saveBusiness(draft: BusinessDraft)
     suspend fun setStatus(status: BusinessStatus)
     suspend fun setActiveChairs(count: Int)
+    /** Sets chairs in use and the shop's total chairs together (total ≥ active). */
+    suspend fun setChairs(active: Int, total: Int)
+    /** Replaces the shop's list of barbers / workers. */
+    suspend fun saveStaff(staff: List<com.sabil.qnow.domain.model.Staff>)
+    /** Adds a photo of a barber's work (compressed, kept in Firestore). Returns the new photo id. */
+    suspend fun addStaffPhoto(staffId: String, uri: Uri)
+    suspend fun removeStaffPhoto(staffId: String, photoId: String)
+    /** Loads photos by id from a shop (shop or barber photos). */
+    suspend fun loadPhotos(businessId: String, ids: List<String>): List<com.sabil.qnow.domain.model.Photo>
+    /** Loyalty card: every [every] visits the customer gets [reward]. 0 = off. */
+    suspend fun saveLoyalty(every: Int, reward: String)
+    /** The shop's UPI id (e.g. name@okaxis) so customers can pay from their UPI app. Blank = off. */
+    suspend fun saveUpi(upiId: String)
 }
 
 class AlreadyInQueueException : IllegalStateException("You already have a token here")
@@ -98,14 +111,21 @@ interface QueueRepository {
 
     /** Issues the next number in a transaction, so two people can never get the same token. */
     /** [forName] is who the token is for (e.g. a child); only the shop sees it. */
-    suspend fun bookToken(business: Business, service: Service?, forName: String? = null): MyTokenRef
+    /** [staff] is the worker the customer asked for (null = anyone). */
+    suspend fun bookToken(business: Business, service: Service?, forName: String? = null, staff: com.sabil.qnow.domain.model.Staff? = null): MyTokenRef
     suspend fun cancelToken(businessId: String, tokenId: String)
+    /** Marks a finished visit on the customer's own record (for the loyalty card). */
+    suspend fun markVisitDone(businessId: String, tokenId: String)
+    /** How many finished visits this customer has had at a shop. */
+    fun observeVisitCount(businessId: String): Flow<Int>
 
     // Business side
     fun observeHolders(businessId: String, dayKey: Long): Flow<Map<String, TokenHolder>>
-    suspend fun addWalkIn(business: Business, service: Service?, label: String): Int
+    /** Every token (any status) from [fromDayKey] up to today, for the shop's summary and history. */
+    fun observeHistory(businessId: String, fromDayKey: Long): Flow<List<QueueToken>>
+    suspend fun addWalkIn(business: Business, service: Service?, label: String, staff: com.sabil.qnow.domain.model.Staff? = null): Int
     /** Marks a token done and, in the same write, moves [next] (if any) into the free chair. */
-    suspend fun complete(businessId: String, tokenId: String, next: QueueToken?)
+    suspend fun complete(businessId: String, tokenId: String, next: QueueToken?, paidBy: com.sabil.qnow.domain.model.PaidBy? = null)
     /** Fills free chairs with the lowest waiting numbers. */
     suspend fun callNext(businessId: String, tokens: List<QueueToken>)
     suspend fun startGrace(business: Business, tokenId: String)
@@ -148,12 +168,27 @@ data class PromoDraft(
     val linkUrl: String? = null,
 )
 
+/** What a shop fills in for its own offer. */
+data class OfferDraft(
+    val shopName: String,
+    val title: String,
+    val subtitle: String,
+    val audience: com.sabil.qnow.domain.model.AdAudience,
+    val days: Int,
+)
+
 interface PromoRepository {
     /** Live ads for customers (targeting is applied on the phone). */
     fun observePromos(): Flow<List<Promo>>
     /** Counts one view / tap. Totals only: nothing about the customer is saved. */
     suspend fun recordView(promoId: String)
     suspend fun recordTap(promoId: String)
+
+    // ---- A shop's own offers. They open that shop and go live after the QNow team switches them on.
+    fun observeMyOffers(): Flow<List<Promo>>
+    suspend fun saveMyOffer(id: String?, draft: OfferDraft)
+    suspend fun pauseMyOffer(id: String)
+    suspend fun deleteMyOffer(id: String)
 
     // ---- QNow team (admin) only; the security rules refuse everyone else.
     fun observeIsAdmin(): Flow<Boolean>

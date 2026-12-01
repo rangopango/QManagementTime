@@ -397,7 +397,7 @@ private fun QuickTile(icon: ImageVector, label: String, modifier: Modifier, onCl
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String) {
     Text(
         text.uppercase(),
         style = MaterialTheme.typography.labelMedium,
@@ -407,14 +407,14 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun SettingsGroup(content: @Composable () -> Unit) {
+internal fun SettingsGroup(content: @Composable () -> Unit) {
     QCard(Modifier.padding(horizontal = Space.screen).fillMaxWidth()) {
         Column { content() }
     }
 }
 
 @Composable
-private fun SettingRow(
+internal fun SettingRow(
     icon: ImageVector,
     title: String,
     subtitle: String?,
@@ -464,7 +464,7 @@ private fun RenameDialog(current: String, onDismiss: () -> Unit, onSave: (String
 }
 
 @Composable
-private fun ThemeDialog(current: ThemeMode, onDismiss: () -> Unit, onPick: (ThemeMode) -> Unit) {
+internal fun ThemeDialog(current: ThemeMode, onDismiss: () -> Unit, onPick: (ThemeMode) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Appearance") },
@@ -486,7 +486,7 @@ private fun ThemeDialog(current: ThemeMode, onDismiss: () -> Unit, onPick: (Them
 }
 
 @Composable
-private fun ConfirmDialog(title: String, body: String, confirm: String, destructive: Boolean = false, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+internal fun ConfirmDialog(title: String, body: String, confirm: String, destructive: Boolean = false, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -501,7 +501,7 @@ private fun ConfirmDialog(title: String, body: String, confirm: String, destruct
 }
 
 @Composable
-private fun InfoDialog(title: String, body: String, onDismiss: () -> Unit) {
+internal fun InfoDialog(title: String, body: String, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -510,13 +510,13 @@ private fun InfoDialog(title: String, body: String, onDismiss: () -> Unit) {
     )
 }
 
-private fun openNotificationSettings(context: Context) {
+internal fun openNotificationSettings(context: Context) {
     val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
         .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
     runCatching { context.startActivity(intent) }.onFailure { openAppSettings(context) }
 }
 
-private fun openAppSettings(context: Context) {
+internal fun openAppSettings(context: Context) {
     runCatching {
         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
     }

@@ -69,6 +69,14 @@ fun DocumentSnapshot.toBusiness(): Business? {
             val until = (m["until"] as? com.google.firebase.Timestamp)?.toDate()?.time ?: return@let null
             com.sabil.qnow.domain.model.Sponsorship(enumOr(m["audience"] as? String, com.sabil.qnow.domain.model.AdAudience.ALL), until, m["sponsor"] as? String)
         },
+        staff = (get("staff") as? List<*>).orEmpty().mapNotNull { m ->
+            val map = m as? Map<*, *> ?: return@mapNotNull null
+            val sid = map["id"] as? String ?: return@mapNotNull null
+            com.sabil.qnow.domain.model.Staff(sid, (map["name"] as? String).orEmpty(), (map["photoIds"] as? List<*>).orEmpty().filterIsInstance<String>())
+        },
+        loyaltyEvery = int("loyaltyEvery"),
+        loyaltyReward = str("loyaltyReward").orEmpty(),
+        upiId = str("upiId")?.takeIf { it.isNotBlank() },
         queue = QueueCounter(
             dayKey = queue?.num("dayKey")?.toLong() ?: 0,
             lastNumber = queue?.num("lastNumber")?.toInt() ?: 0,
@@ -109,8 +117,14 @@ fun DocumentSnapshot.toToken(businessId: String): QueueToken? {
         calledAtMillis = millis("calledAt"),
         graceEndsAtMillis = millis("graceEndsAt"),
         completedAtMillis = millis("completedAt"),
+        price = getDouble("price"),
+        staffId = str("staffId"),
+        staffName = str("staffName"),
+        paidBy = str("paidBy")?.let { v -> com.sabil.qnow.domain.model.PaidBy.entries.firstOrNull { it.name == v } },
     )
 }
+
+fun com.sabil.qnow.domain.model.Staff.toMap() = mapOf("id" to id, "name" to name, "photoIds" to photoIds)
 
 fun DocumentSnapshot.toMyTokenRef(): MyTokenRef? {
     if (!exists()) return null
@@ -159,4 +173,5 @@ fun DocumentSnapshot.toPromo(): Promo = Promo(
     linkUrl = str("linkUrl"),
     views = long("views"),
     taps = long("taps"),
+    ownerId = str("ownerId"),
 )

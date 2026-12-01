@@ -2,6 +2,28 @@
 
 All notable changes to this project. Newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## [QNow 2.1.0] — 2026-12-01
+
+The seller update.
+
+### Added
+- Seller tabs: Queue, Summary, Offers & rewards, Staff and Profile
+- Summary: today's earnings (cash and UPI), customers served, no-shows, average wait, busiest time, per-barber totals, and history for 7 / 30 / 90 days, 1 year or all time
+- Staff: add barbers with photos of their work; customers can pick a barber when booking
+- Shop offers on the home screen (checked by QNow before they go live), with views and taps
+- Loyalty stamp card (e.g. every 10th visit free) and a "time for your next visit" reminder after 4 weeks
+- UPI: customers pay the shop from their own UPI app; the shop marks each visit Cash or UPI
+- In-app voice calls from the shop to a customer, without sharing phone numbers
+- Token numbers called out loud in the app's language, and a full-screen TV / wall display
+- QR door poster and web page so walk-ins can get a token without the app (web page goes live separately)
+- "You're next!" alert
+
+### Changed
+- Big "You are on a break / You are closed" notice on the shop's queue screen; Closed asks before switching
+- Customers can still book while a shop is on a break
+- Add chairs straight from the queue screen with + and −
+- Tokens from earlier days no longer show as live, send alerts or block a new booking
+
 ## [QNow 2.0.0] — 2026-11-25
 
 Version 2.

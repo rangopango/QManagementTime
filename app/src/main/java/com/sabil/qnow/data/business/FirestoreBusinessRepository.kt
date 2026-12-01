@@ -162,4 +162,51 @@ class FirestoreBusinessRepository @Inject constructor(
     override suspend fun setActiveChairs(count: Int) {
         db.business(uid()).update("activeChairs", count).await()
     }
+
+    override suspend fun setChairs(active: Int, total: Int) {
+        val t = total.coerceIn(1, 50)
+        db.business(uid()).update(mapOf("chairs" to t, "activeChairs" to active.coerceIn(1, t))).await()
+    }
+
+    override suspend fun saveLoyalty(every: Int, reward: String) {
+        db.business(uid()).update(mapOf("loyaltyEvery" to every.coerceIn(0, 50), "loyaltyReward" to reward.trim().take(60))).await()
+    }
+
+    override suspend fun saveUpi(upiId: String) {
+        db.business(uid()).update("upiId", upiId.trim().take(60).ifBlank { null }).await()
+    }
+
+    /** Each barber has at most 3 work photos (every photo is a read for each customer who looks). */
+    override suspend fun addStaffPhoto(staffId: String, uri: android.net.Uri) {
+        val ref = db.business(uid())
+        val staff = ref.get().await().toBusiness()?.staff.orEmpty()
+        val member = staff.firstOrNull { it.id == staffId } ?: return
+        if (member.photoIds.size >= 3) return
+        val photo = Photo("staff-" + UUID.randomUUID().toString(), compressor.compress(uri))
+        ref.collection(Paths.PHOTOS).document(photo.id).set(mapOf(
+            "data" to Blob.fromBytes(photo.bytes),
+            "createdAt" to FieldValue.serverTimestamp(),
+        )).await()
+        saveStaff(staff.map { if (it.id == staffId) it.copy(photoIds = it.photoIds + photo.id) else it })
+    }
+
+    override suspend fun removeStaffPhoto(staffId: String, photoId: String) {
+        val ref = db.business(uid())
+        val staff = ref.get().await().toBusiness()?.staff.orEmpty()
+        saveStaff(staff.map { if (it.id == staffId) it.copy(photoIds = it.photoIds - photoId) else it })
+        ref.collection(Paths.PHOTOS).document(photoId).delete().await()
+    }
+
+    override suspend fun loadPhotos(businessId: String, ids: List<String>): List<Photo> = coroutineScope {
+        ids.map { id ->
+            async {
+                runCatching { db.business(businessId).collection(Paths.PHOTOS).document(id).get().await() }
+                    .getOrNull()?.getBlob("data")?.toBytes()?.let { Photo(id, it) }
+            }
+        }.awaitAll().filterNotNull()
+    }
+
+    override suspend fun saveStaff(staff: List<com.sabil.qnow.domain.model.Staff>) {
+        db.business(uid()).update("staff", staff.take(20).map { it.toMap() }).await()
+    }
 }

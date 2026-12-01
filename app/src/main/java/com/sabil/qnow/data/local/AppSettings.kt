@@ -47,6 +47,15 @@ class AppSettings @Inject constructor(
         context.settingsStore.edit { it[languageKey] = lang.name }
     }
 
+    private val voiceKey = androidx.datastore.preferences.core.booleanPreferencesKey("voice_calls")
+
+    /** Shop side: call token numbers out loud. On by default. */
+    val voiceCalls: Flow<Boolean> = context.settingsStore.data.map { it[voiceKey] ?: true }
+
+    suspend fun setVoiceCalls(on: Boolean) {
+        context.settingsStore.edit { it[voiceKey] = on }
+    }
+
     suspend fun setTheme(mode: ThemeMode) {
         context.settingsStore.edit { it[themeKey] = mode.name }
     }
