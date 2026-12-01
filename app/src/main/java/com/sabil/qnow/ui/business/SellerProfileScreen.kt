@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
@@ -166,7 +167,8 @@ fun SellerProfileScreen(
         item {
             SettingsGroup {
                 SettingRow(Icons.Rounded.VerifiedUser, "Signed in with", vm.account?.signedInWith ?: "-", showArrow = false)
-                SettingRow(Icons.Rounded.Info, "App version", BuildConfig.VERSION_NAME, showArrow = false)
+                val updates: com.sabil.qnow.ui.update.UpdateViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+                com.sabil.qnow.ui.update.AppVersionRow(updates)
                 SettingRow(Icons.AutoMirrored.Rounded.Logout, "Sign out", null, tint = MaterialTheme.colorScheme.error) { dialog = SellerDialog.SIGN_OUT }
             }
         }

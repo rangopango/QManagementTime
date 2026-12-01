@@ -2,6 +2,12 @@
 
 All notable changes to this project. Newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## [QNow 2.2.1] — 2026-12-01
+
+### Added
+- Profile → App version: tap to check for updates any time, with a clear answer (new version, up to date, or no internet)
+- When a new version is out, Profile shows "Update available" with a green NEW badge, even after tapping Later
+
 ## [QNow 2.2.0] — 2026-12-01
 
 Book ahead.

@@ -5,7 +5,7 @@
 <h3>Live queue management for barbers, salons and parlours.<br/>Built to grow into car washes, clinics and any business with a line.</h3>
 
 <p>
-  <a href="https://github.com/rangopango/QManagementTime/raw/main/downloads/QNow-2.2.0.apk"><img src="https://img.shields.io/badge/Download-QNow%202.2.0-5B3DF5?style=for-the-badge&logo=android&logoColor=white" alt="Download QNow 2.2.0" /></a>
+  <a href="https://github.com/rangopango/QManagementTime/raw/main/downloads/QNow-2.2.1.apk"><img src="https://img.shields.io/badge/Download-QNow%202.2.1-5B3DF5?style=for-the-badge&logo=android&logoColor=white" alt="Download QNow 2.2.1" /></a>
 </p>
 
 <p>
@@ -15,7 +15,7 @@
 <p><b>⭐ Like QNow? Tap the Star button at the top of this page. It helps more shops find it.</b></p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-2.2.0-5B3DF5" alt="Version 2.2.0" />
+  <img src="https://img.shields.io/badge/version-2.2.1-5B3DF5" alt="Version 2.2.1" />
   <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
@@ -182,7 +182,19 @@ firebase/            Firestore security rules and indexes
 The newest version is always first. Tap a version to see what changed and download it. Every older version stays here, so you can always go back.
 
 <details open>
-<summary><b>QNow 2.2.0</b> · latest · December 2026</summary>
+<summary><b>QNow 2.2.1</b> · latest · December 2026</summary>
+
+<br/>
+
+- **Check for updates yourself**: in Profile, tap **App version**. QNow tells you if there's a new version, if you're up to date, or if there's no internet.
+- When a new version is out, Profile shows **Update available** with a green **NEW** badge until you update
+
+**[⬇ Download QNow 2.2.1](https://github.com/rangopango/QManagementTime/raw/main/downloads/QNow-2.2.1.apk)** · Android 8.0+ · SHA-256 `76592536B70AF5755EBABC1FC00989D5BF9BB5C48AB590BA65BB64F8FF994ABF`
+
+</details>
+
+<details>
+<summary><b>QNow 2.2.0</b> · December 2026</summary>
 
 <br/>
 

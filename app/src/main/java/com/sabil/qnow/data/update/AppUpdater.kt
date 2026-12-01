@@ -29,19 +29,29 @@ data class AppUpdate(val versionCode: Int, val versionName: String, val url: Str
 @Singleton
 class AppUpdater @Inject constructor(@param:ApplicationContext private val context: Context) {
 
-    /** The newer version on GitHub, or null if this app is up to date (or offline). */
-    suspend fun check(): AppUpdate? = withContext(Dispatchers.IO) {
-        // Debug builds are signed with a different key, so a release could never install over them.
-        if (BuildConfig.DEBUG) return@withContext null
+
+sealed interface CheckResult {
+        data class Newer(val update: AppUpdate) : CheckResult
+        data object UpToDate : CheckResult
+        data object Failed : CheckResult
+        /** Test builds (from Android Studio) can't be updated from GitHub: different signing key. */
+        data object TestBuild : CheckResult
+    }
+
+    /** Asks GitHub for the newest version. */
+    suspend fun check(): CheckResult = withContext(Dispatchers.IO) {
+        if (BuildConfig.DEBUG) return@withContext CheckResult.TestBuild
         runCatching {
-            val json = JSONObject(get(LATEST_URL).bufferedReader().use { it.readText() })
-            AppUpdate(
+            // A changing query stops phone or network caches from handing back an old answer.
+            val json = JSONObject(get("$LATEST_URL?t=${System.currentTimeMillis() / 60_000}").bufferedReader().use { it.readText() })
+            val u = AppUpdate(
                 versionCode = json.getInt("versionCode"),
                 versionName = json.getString("versionName"),
                 url = json.getString("url"),
                 sha256 = json.optString("sha256").takeIf { it.isNotBlank() },
-            ).takeIf { it.versionCode > BuildConfig.VERSION_CODE && it.url.startsWith(ALLOWED_PREFIX) }
-        }.getOrNull()
+            )
+            if (u.versionCode > BuildConfig.VERSION_CODE && u.url.startsWith(ALLOWED_PREFIX)) CheckResult.Newer(u) else CheckResult.UpToDate
+        }.getOrElse { CheckResult.Failed }
     }
 
     /** Downloads the update, reporting progress 0..1. Returns the checked file, or null on failure. */

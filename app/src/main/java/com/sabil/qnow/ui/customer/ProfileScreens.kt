@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Notifications
@@ -253,7 +254,8 @@ fun ProfileScreen(
                     SettingRow(Icons.Rounded.PrivacyTip, "Privacy", "What others can and can't see") { dialog = ProfileDialog.Privacy }
                     SettingRow(Icons.Rounded.Share, "Share QNow", "Invite friends") { share(context) }
                     SettingRow(Icons.Rounded.Star, "Rate QNow", "Available once we're on Google Play", trailing = { Pill("Soon", MaterialTheme.colorScheme.primary) })
-                    SettingRow(Icons.Rounded.Info, "App version", BuildConfig.VERSION_NAME, showArrow = false)
+                    val updates: com.sabil.qnow.ui.update.UpdateViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+                    com.sabil.qnow.ui.update.AppVersionRow(updates)
                 }
             }
 
