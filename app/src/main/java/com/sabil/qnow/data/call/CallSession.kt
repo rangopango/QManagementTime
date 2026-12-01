@@ -91,12 +91,17 @@ class CallSession(
 
     /** Shop side: ring the customer. */
     fun call(businessId: String, tokenId: String, customerId: String, shopName: String, customerLabel: String, tokenNumber: Int) = scope.launch {
+        current = this@CallSession
         runCatching {
             setup()
             val offer = createSdp(offer = true)
             setLocal(offer)
-            val id = repo.startCall(businessId, tokenId, customerId, shopName, customerLabel, tokenNumber, offer.description)
+            val id = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                repo.startCall(businessId, tokenId, customerId, shopName, customerLabel, tokenNumber, offer.description)
+            }
             callId.value = id
+            // Hung up while the call was still being set up: don't leave it ringing on the customer's phone.
+            if (_phase.value == CallPhase.ENDED) { repo.setStatus(id, CallStatus.ENDED); return@launch }
             flushPending(id)
             _phase.value = CallPhase.RINGING
             launch { repo.observeCandidates(id, fromCaller = false).collect(::addRemote) }
@@ -119,6 +124,7 @@ class CallSession(
 
     /** Customer side: pick up. */
     fun answer(id: String) = scope.launch {
+        current = this@CallSession
         runCatching {
             callId.value = id
             setup()
@@ -148,9 +154,18 @@ class CallSession(
     private suspend fun finish(sendStatus: CallStatus?) {
         if (_phase.value == CallPhase.ENDED) return
         _phase.value = CallPhase.ENDED
+        if (current === this) current = null
         val id = callId.value
         if (sendStatus != null && id != null) repo.setStatus(id, sendStatus)
         release()
+    }
+
+    companion object {
+        /** The call this phone is on right now (ringing out, connecting or talking), if any. */
+        @Volatile var current: CallSession? = null
+            private set
+
+        val busy: Boolean get() = current?.phase?.value.let { it != null && it != CallPhase.ENDED && it != CallPhase.FAILED }
     }
 
     private fun release() {

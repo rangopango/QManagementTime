@@ -2,6 +2,12 @@
 
 All notable changes to this project. Newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## [QNow 2.1.1] — 2026-12-01
+
+### Fixed
+- Calls from a shop no longer pile up: only one call rings at a time, a second call while you're already talking is turned away, and the shop can't start a second call by tapping again
+- Incoming calls ring whenever the app is running, even when your phone's clock is off
+
 ## [QNow 2.1.0] — 2026-12-01
 
 The seller update.

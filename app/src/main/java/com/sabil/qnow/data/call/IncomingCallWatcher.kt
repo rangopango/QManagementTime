@@ -60,8 +60,25 @@ class IncomingCallWatcher @Inject constructor(
         }
     }
 
+    /** When this phone first saw each call ring (its own clock, so the shop's clock doesn't matter). */
+    private val firstSeen = mutableMapOf<String, Long>()
+
     @Synchronized
-    private fun update(calls: List<CallInfo>) {
+    private fun update(all: List<CallInfo>) {
+        val now = System.currentTimeMillis()
+        all.forEach { firstSeen.getOrPut(it.id) { now } }
+        val inCall = CallSession.current?.callId?.value
+        val others = all.filter { it.id != inCall }
+        // Only one call rings at a time: the newest. Already on a call, or older ones still
+        // ringing (shop tapped Call again, or a call nobody closed) are closed here.
+        val newest = others.maxByOrNull { firstSeen[it.id] ?: 0L }
+            ?.takeIf { !CallSession.busy && now - (firstSeen[it.id] ?: now) < 50_000 }
+        others.filter { it.id != newest?.id }.forEach { c ->
+            val status = if (CallSession.busy) CallStatus.DECLINED else CallStatus.MISSED
+            scope.launch { repo.setStatus(c.id, status) }
+        }
+        val calls = listOfNotNull(newest)
+        firstSeen.keys.retainAll(all.map { it.id }.toSet())
         val ids = calls.map { it.id }.toSet()
         (ringing - ids).forEach { IncomingCallAlert.cancel(context, it) }
         calls.filter { it.id !in ringing }.forEach { IncomingCallAlert.show(context, it) }

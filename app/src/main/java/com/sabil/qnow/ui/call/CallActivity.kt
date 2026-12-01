@@ -171,6 +171,14 @@ class CallActivity : ComponentActivity() {
         }
     }
 
+    /** A newer call arrived while this screen showed an older, unanswered one: show the new one. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (CallSession.busy || intent.getStringExtra(EXTRA_CALL_ID) == this.intent.getStringExtra(EXTRA_CALL_ID)) return
+        finish()
+        startActivity(intent)
+    }
+
     private fun begin(session: CallSession, isCaller: Boolean, incomingId: String?) {
         if (isCaller) {
             session.call(
@@ -223,6 +231,11 @@ class CallActivity : ComponentActivity() {
 
         /** Shop side: call the customer holding [tokenId]. */
         fun callCustomer(context: Context, businessId: String, tokenId: String, customerId: String, shopName: String, customerLabel: String, number: Int) {
+            // One call at a time: a second tap must not ring the customer again.
+            if (CallSession.busy) {
+                Toast.makeText(context, "You're already on a call. End it first.", Toast.LENGTH_SHORT).show()
+                return
+            }
             context.startActivity(
                 Intent(context, CallActivity::class.java)
                     .putExtra(EXTRA_ROLE, ROLE_CALLER)
