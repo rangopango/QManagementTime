@@ -15,6 +15,9 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -75,8 +78,8 @@ fun BusinessApp(onSignOut: () -> Unit, vm: MyBusinessViewModel = hiltViewModel()
 
 private enum class SellerTab(val label: String, val icon: ImageVector) {
     QUEUE("Queue", Icons.Rounded.FormatListNumbered),
+    BOOKINGS("Bookings", Icons.Rounded.CalendarMonth),
     SUMMARY("Summary", Icons.Rounded.BarChart),
-    OFFERS("Offers", Icons.Rounded.Campaign),
     STAFF("Staff", Icons.Rounded.Group),
     GALLERY("Gallery", Icons.Rounded.PhotoLibrary),
     PROFILE("Profile", Icons.Rounded.AccountCircle),
@@ -86,6 +89,21 @@ private enum class SellerTab(val label: String, val icon: ImageVector) {
 @Composable
 private fun SellerHome(onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () -> Unit, onPoster: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    // Offers, loyalty card and UPI moved off the bottom bar; they open from Profile.
+    var offers by rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    val pending: PendingRequestsViewModel = hiltViewModel()
+    val requests by pending.count.collectAsStateWithLifecycle()
+    if (offers) {
+        androidx.activity.compose.BackHandler { offers = false }
+        Box(Modifier.fillMaxSize()) {
+            OffersScreen()
+            androidx.compose.material3.IconButton(
+                onClick = { offers = false },
+                modifier = Modifier.align(androidx.compose.ui.Alignment.TopStart).padding(top = 28.dp, start = 4.dp),
+            ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = androidx.compose.ui.graphics.Color.White) }
+        }
+        return
+    }
     Scaffold(
         // Each tab draws its own coloured header behind the status bar.
         contentWindowInsets = WindowInsets(0),
@@ -95,7 +113,16 @@ private fun SellerHome(onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () 
                     NavigationBarItem(
                         selected = tab == i,
                         onClick = { tab = i },
-                        icon = { Icon(t.icon, t.label) },
+                        icon = {
+                            // Requests waiting for a yes: a red ❗ on the Bookings tab.
+                            if (t == SellerTab.BOOKINGS && requests > 0) {
+                                androidx.compose.material3.BadgedBox(badge = {
+                                    androidx.compose.material3.Badge(containerColor = androidx.compose.ui.graphics.Color(0xFFE53935)) {
+                                        Text("! $requests", color = androidx.compose.ui.graphics.Color.White)
+                                    }
+                                }) { Icon(t.icon, t.label) }
+                            } else Icon(t.icon, t.label)
+                        },
                         label = { Text(t.label, maxLines = 1) },
                         // Six tabs: on a narrow phone show only the open tab's name, so nothing gets squashed.
                         alwaysShowLabel = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 480,
@@ -107,11 +134,11 @@ private fun SellerHome(onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () 
         Box(Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner)) {
             when (SellerTab.entries[tab]) {
                 SellerTab.QUEUE -> DashboardScreen(onEdit = onEdit, onSignOut = onSignOut, onDisplay = onDisplay, onPoster = onPoster)
+                SellerTab.BOOKINGS -> BookingsScreen()
                 SellerTab.SUMMARY -> SummaryScreen()
-                SellerTab.OFFERS -> OffersScreen()
                 SellerTab.STAFF -> StaffScreen()
                 SellerTab.GALLERY -> GalleryScreen()
-                SellerTab.PROFILE -> SellerProfileScreen(onEdit = onEdit, onPoster = onPoster, onDisplay = onDisplay)
+                SellerTab.PROFILE -> SellerProfileScreen(onEdit = onEdit, onPoster = onPoster, onDisplay = onDisplay, onOffers = { offers = true })
             }
         }
     }

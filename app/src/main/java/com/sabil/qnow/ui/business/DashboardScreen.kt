@@ -116,27 +116,8 @@ fun DashboardScreen(onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () -> 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         LazyColumn(contentPadding = PaddingValues(bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(Space.lg)) {
             item { DashboardHeader(s, vm, onEdit, onSignOut, onDisplay, onPoster) }
-            // Booking requests come first: the barber says yes, or kindly can't. Any day, even when closed.
-            if (s.requests.isNotEmpty()) {
-                item { RequestsHeader(s.requests.size, Modifier.padding(horizontal = Space.screen)) }
-                items(s.requests, key = { "req-" + it.id }) { t ->
-                    val holder = s.upcomingHolders[t.id]
-                    RequestCard(
-                        token = t,
-                        label = holder?.label,
-                        currency = live?.business?.currencyCode ?: "INR",
-                        busy = t.id in s.busy,
-                        onApprove = { vm.approve(t) },
-                        onDecline = { reason -> vm.decline(t, reason) },
-                        onPhone = holder?.customerId?.let { customerId ->
-                            live?.business?.let { biz ->
-                                { com.sabil.qnow.ui.call.CallActivity.callCustomer(context, biz.id, t.id, customerId, biz.name, holder.label.ifBlank { "Customer" }, t.number) }
-                            }
-                        },
-                        modifier = Modifier.padding(horizontal = Space.screen).animateItem(),
-                    )
-                }
-            }
+            // Booking requests and coming bookings live in their own Bookings tab, so this page stays
+            // just the work in front of the barber.
             if (s.loading || live == null) {
                 item { ShimmerList(3, 120.dp, Modifier.padding(horizontal = Space.screen)) }
                 return@LazyColumn
@@ -232,19 +213,6 @@ fun DashboardScreen(onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () -> 
                     onPhone = callFor(t),
                     modifier = Modifier.padding(horizontal = Space.screen).animateItem(),
                 )
-            }
-            // Bookings for the coming days. They join the queue by themselves on their day.
-            if (s.upcoming.isNotEmpty()) {
-                item { SectionHeader("🗓️ Coming bookings · ${s.upcoming.size}", Modifier.padding(horizontal = Space.screen)) }
-                items(s.upcoming.take(30), key = { "up-" + it.id }) { t ->
-                    UpcomingBookingRow(
-                        token = t,
-                        label = s.upcomingHolders[t.id]?.label,
-                        busy = t.id in s.busy,
-                        onCancel = { vm.cancelBooking(t) },
-                        modifier = Modifier.padding(horizontal = Space.screen).animateItem(),
-                    )
-                }
             }
         }
 
@@ -519,7 +487,7 @@ private fun ServingCard(
 }
 
 @Composable
-private fun UpcomingBookingRow(token: QueueToken, label: String?, busy: Boolean, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+internal fun UpcomingBookingRow(token: QueueToken, label: String?, busy: Boolean, onCancel: () -> Unit, modifier: Modifier = Modifier) {
     var confirm by remember { mutableStateOf(false) }
     val d = java.time.LocalDate.ofEpochDay(token.dayKey)
     QCard(modifier.fillMaxWidth()) {
@@ -580,7 +548,7 @@ private fun WaitingRow(
                     Text(com.sabil.qnow.domain.model.clockTime(token.bookedFor!!), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 }
             } else {
-                Text("#${token.number}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.width(64.dp))
+                Text("#${token.number}", style = MaterialTheme.typography.headlineMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, modifier = Modifier.width(84.dp))
             }
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

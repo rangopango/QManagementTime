@@ -132,6 +132,7 @@ fun SellerProfileScreen(
     onEdit: () -> Unit,
     onPoster: () -> Unit,
     onDisplay: () -> Unit,
+    onOffers: () -> Unit = {},
     vm: SellerProfileViewModel = hiltViewModel(),
 ) {
     val biz by vm.business.collectAsStateWithLifecycle()
@@ -178,6 +179,7 @@ fun SellerProfileScreen(
         item {
             SettingsGroup {
                 SettingRow(Icons.Rounded.QrCode2, "QR poster for your door", "Customers scan it to get a token, no app needed", onClick = onPoster)
+                SettingRow(Icons.Rounded.Star, "Offers, loyalty card & UPI", "Home-screen offers, rewards for regulars, pay by UPI", onClick = onOffers)
                 SettingRow(Icons.Rounded.Tv, "TV / wall screen", "Big \"Now serving\" numbers for your shop", onClick = onDisplay)
                 SettingRow(
                     Icons.AutoMirrored.Rounded.VolumeUp, "Voice calling",

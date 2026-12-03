@@ -362,19 +362,20 @@ fun TokenChip(number: Int, highlighted: Boolean = false, serving: Boolean = fals
         else -> scheme.onSurface
     }
     Box(
-        Modifier.height(44.dp).widthIn(min = 64.dp).clip(MaterialTheme.shapes.small).background(bg).padding(horizontal = 8.dp),
+        // Big enough to read from arm's length: the waiting list is checked at a glance.
+        Modifier.height(54.dp).widthIn(min = 74.dp).clip(MaterialTheme.shapes.small).background(bg).padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         val mark = com.sabil.qnow.domain.model.QueueToken.BOOKING_MARK
         if (text.startsWith(mark)) {
             // A booking: a plain calendar icon (no misleading date) and its time.
             androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.EventIcon, null, Modifier.size(16.dp), tint = fg)
-                Spacer(Modifier.width(3.dp))
-                Text(text.removePrefix(mark).trim(), style = MaterialTheme.typography.labelLarge, color = fg, fontWeight = FontWeight.Bold)
+                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.EventIcon, null, Modifier.size(20.dp), tint = fg)
+                Spacer(Modifier.width(4.dp))
+                Text(text.removePrefix(mark).trim(), style = MaterialTheme.typography.titleMedium, color = fg, fontWeight = FontWeight.Bold)
             }
         } else {
-            Text(text.removePrefix("#"), style = MaterialTheme.typography.titleMedium, color = fg, fontWeight = FontWeight.Bold)
+            Text(text.removePrefix("#"), style = MaterialTheme.typography.headlineSmall, color = fg, fontWeight = FontWeight.Bold)
         }
     }
 }

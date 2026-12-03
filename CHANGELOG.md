@@ -2,6 +2,15 @@
 
 All notable changes to this project. Newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## [QNow 2.4.0] — 2026-12-04
+
+### Changed
+- AI looks: every style is described the way a professional barber would cut it (lengths, where a fade starts, how the top is styled), so the picture matches the name; the free AI follows it more firmly
+- Bigger token numbers in the waiting list and on the barber's queue
+- Barber: new Bookings tab for requests (approve one by one) and confirmed bookings, with a red ❗ count when requests wait; the Queue page shows only the chair and the line
+- Barber: offers, loyalty card and UPI moved from the bottom bar to Profile
+- One plain, easy-to-read font everywhere; slightly larger text
+
 ## [QNow 2.3.1] — 2026-12-03
 
 ### Added

@@ -56,7 +56,7 @@ class FreeAiStylist @Inject constructor() {
     private fun call(path: String, instruction: String): String {
         val image = JSONObject().put("path", path).put("meta", JSONObject().put("_type", "gradio.FileData"))
         // input_image, prompt, seed, randomize_seed, guidance_scale, steps
-        val body = JSONObject().put("data", JSONArray().put(image).put(instruction).put(0).put(true).put(2.5).put(STEPS))
+        val body = JSONObject().put("data", JSONArray().put(image).put(instruction).put(0).put(true).put(GUIDANCE).put(STEPS))
         val conn = open("$SPACE/gradio_api/call/infer", "POST").apply { setRequestProperty("Content-Type", "application/json") }
         conn.outputStream.use { it.write(body.toString().toByteArray()) }
         return JSONObject(readBody(conn)).getString("event_id")
@@ -106,6 +106,9 @@ class FreeAiStylist @Inject constructor() {
 
     companion object {
         private const val SPACE = "https://black-forest-labs-flux-1-kontext-dev.hf.space"
-        private const val STEPS = 14 // fewer steps = faster and uses less of the free daily time, still realistic
+        // A few more steps and a firmer hand than before, so the look really matches the style's name
+        // (at 14 / 2.5 the AI often made a timid change that didn't look like the named cut).
+        private const val STEPS = 18
+        private const val GUIDANCE = 3.2
     }
 }
