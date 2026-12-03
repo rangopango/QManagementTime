@@ -94,18 +94,21 @@ class TokenTrackerService : Service() {
                     if (due != null && due !in alerted) {
                         // Marking the earlier alerts too means a jump straight to 5 min doesn't also send "15 min".
                         alerted += QueueAlert.entries.filter { it.ordinal <= due.ordinal }
-                        notifier.show(due, businessId, tokenId, token.number, name)
+                        notifier.show(due, businessId, tokenId, token.label, name)
                     }
-                    val text = when (token.status) {
-                        TokenStatus.WAITING -> {
+                    val phase = com.sabil.qnow.domain.queue.BookingSlots.phase(token, System.currentTimeMillis(), live.business.utcOffsetMinutes)
+                    val text = when {
+                        phase == com.sabil.qnow.domain.queue.BookingSlots.Phase.LATE -> "You're late. When you get there, tap ✋ I'm here to go next"
+                        token.status == TokenStatus.WAITING -> {
                             val wait = estimate?.waitMinutes ?: 0
                             val ahead = estimate?.peopleAhead ?: 0
                             "About ${if (wait <= 0) "a moment" else "$wait min"} · $ahead ahead of you"
                         }
-                        TokenStatus.GRACE -> "You've been called. Please go in now"
+                        token.status == TokenStatus.GRACE -> "You've been called. Please go in now"
                         else -> "It's your turn"
                     }
-                    notifier.updateOngoing(businessId, tokenId, "Token #${token.number} at $name", text)
+                    val title = if (token.isBooking) "Booking ${token.label} at $name" else "Token #${token.number} at $name"
+                    notifier.updateOngoing(businessId, tokenId, title, text)
                 }
         }
     }

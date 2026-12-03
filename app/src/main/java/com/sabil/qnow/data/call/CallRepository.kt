@@ -91,6 +91,16 @@ class CallRepository @Inject constructor(
         return observeIncomingFor(me)
     }
 
+    /**
+     * Every call the shop made to this customer about one token (two equality filters: no extra
+     * index). Lets the customer see a call they missed, and whether it ever reached their phone.
+     */
+    fun observeCallsForToken(tokenId: String): Flow<List<CallInfo>> {
+        val me = uid ?: return kotlinx.coroutines.flow.flowOf(emptyList())
+        return calls().whereEqualTo("customerId", me).whereEqualTo("tokenId", tokenId)
+            .observe().map { snap -> snap.documents.mapNotNull(::toCall).sortedByDescending { it.createdAtMillis } }
+    }
+
     fun observeIncomingFor(me: String): Flow<List<CallInfo>> =
         calls().whereEqualTo("customerId", me).whereEqualTo("status", CallStatus.RINGING.name)
             .observe().map { snap -> snap.documents.mapNotNull(::toCall) }

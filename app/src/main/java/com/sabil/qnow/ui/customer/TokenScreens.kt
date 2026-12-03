@@ -55,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -178,7 +179,56 @@ fun TokenScreen(
                 Modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 760.dp).padding(Space.screen),
                 verticalArrangement = Arrangement.spacedBy(Space.lg),
             ) {
+                // Something missed (a call that wasn't answered, or a skipped turn): say what happened, and
+                // if the phone wasn't letting QNow keep running, say that's why, with the fix one tap away.
+                val shopName = live.business.name.removePrefix("[Bot] ")
+                if (token.status.isActive || token.status == TokenStatus.NO_SHOW) {
+                    state.missedCalls.firstOrNull()?.let { c ->
+                        val at = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(c.createdAtMillis))
+                        val more = state.missedCalls.size
+                        MissedNoticeCard(
+                            "📵",
+                            "$shopName called you at $at" + if (more > 1) " · $more calls" else "",
+                            if (c.reachedPhone) "Your phone rang, but nobody answered." else "The call couldn't reach this phone.",
+                        )
+                    }
+                }
+                if (token.status == TokenStatus.NO_SHOW) {
+                    MissedNoticeCard("⏭️", "Your turn was skipped", "You weren't at the counter when $shopName called your turn.")
+                }
+                // A booking request: where it stands, said kindly, with the next step.
+                val requestExpired = com.sabil.qnow.domain.queue.BookingSlots.requestExpired(token, state.nowMillis, live.business.utcOffsetMinutes)
+                when {
+                    token.isRequest && !requestExpired -> RequestStatusCard(
+                        "⏳", Color(0xFFFFF8E1), Color(0xFF8D5A00),
+                        "Waiting for ${live.business.name.removePrefix("[Bot] ")} to confirm",
+                        "You're booked once the barber says yes. We'll send you a notification right away.",
+                    )
+                    token.status == TokenStatus.DECLINED || (token.isRequest && requestExpired) -> {
+                        RequestStatusCard(
+                            "🙏", Color(0xFFFFF3E0), Color(0xFF8D4A00),
+                            if (token.status == TokenStatus.DECLINED) "Sorry, that time didn't work" else "This time wasn't confirmed",
+                            if (token.status == TokenStatus.DECLINED) (token.declineReason ?: com.sabil.qnow.domain.model.DeclineReason.AWAY).customerText
+                            else "The shop didn't answer in time. Please pick another time.",
+                        )
+                        PrimaryButton(
+                            "Pick another time", onClick = { onBusiness(live.business.id) },
+                            icon = Icons.Rounded.CalendarMonth, height = 60.dp,
+                            containerColor = Color(0xFF43A047), contentColor = Color.White, modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    token.isBooking && token.status == TokenStatus.WAITING && token.confirmedAtMillis != null && token.dayKey > todayKey() -> RequestStatusCard(
+                        "✅", Color(0xFFE8F5E9), Color(0xFF1B5E20),
+                        "Confirmed by ${live.business.name.removePrefix("[Bot] ")}",
+                        "We'll remind you the evening before, that morning and an hour before.",
+                    )
+                }
                 BookingSummary(token, live.business.name, live.business.currencyCode, live.business.services)
+                // A booking on its day: one big ✋ "I'm here" from an hour before, so they go to the next free chair.
+                if (token.isBooking && token.status == TokenStatus.WAITING && token.dayKey == todayKey()) {
+                    val checkingIn by vm.checkingIn.collectAsStateWithLifecycle()
+                    CheckInCard(token, live.business.utcOffsetMinutes, state.nowMillis, checkingIn, vm::checkIn)
+                }
                 // Pay the shop straight from the customer's own UPI app, once they're in the chair or done today.
                 val upi = live.business.upiId
                 val payable = token.status == TokenStatus.SERVING || token.status == TokenStatus.GRACE ||
@@ -225,14 +275,21 @@ fun TokenScreen(
                     KeepRunningCard()
                     WhatsAppCard(vm, live.business.name, token.number)
                 }
-                if (!later) LiveQueueCard(live, highlight = token.number.takeIf { !token.isBooking }, myTokenId = token.id)
+                if (!later && token.status != TokenStatus.REQUESTED && token.status != TokenStatus.DECLINED) {
+                    LiveQueueCard(live, highlight = token.number.takeIf { !token.isBooking }, myTokenId = token.id)
+                }
                 // Help the customer get there while the token is live.
                 if (token.status.isActive && !expired) live.business.location?.let { loc ->
                     RouteCard(loc, live.business.name, waitMinutes = if (token.status == TokenStatus.WAITING) state.estimate?.waitMinutes else 0)
                 }
                 when {
-                    token.status == TokenStatus.WAITING && !expired -> SecondaryButton(
-                        if (token.isBooking) "Cancel my booking" else "Cancel my token", onClick = { confirmCancel = true }, modifier = Modifier.fillMaxWidth(),
+                    (token.status == TokenStatus.WAITING && !expired) || (token.isRequest && !requestExpired) -> SecondaryButton(
+                        when {
+                            token.isRequest -> "Cancel my request"
+                            token.isBooking -> "Cancel my booking"
+                            else -> "Cancel my token"
+                        },
+                        onClick = { confirmCancel = true }, modifier = Modifier.fillMaxWidth(),
                         enabled = !state.cancelling,
                     )
                     token.status == TokenStatus.DONE && !state.reviewed -> PrimaryButton(
@@ -250,8 +307,21 @@ fun TokenScreen(
     if (confirmCancel) {
         AlertDialog(
             onDismissRequest = { confirmCancel = false },
-            title = { Text(if (token?.isBooking == true) "Cancel this booking?" else "Cancel token #${token?.number}?") },
-            text = { Text("You'll lose your place in the queue. You can book again, but you'll join at the back.") },
+            title = {
+                Text(
+                    when {
+                        token?.isRequest == true -> "Cancel this request?"
+                        token?.isBooking == true -> "Cancel this booking?"
+                        else -> "Cancel token #${token?.number}?"
+                    },
+                )
+            },
+            text = {
+                Text(
+                    if (token?.isBooking == true) "The time goes back to the shop. You can book another time anytime."
+                    else "You'll lose your place in the queue. You can book again, but you'll join at the back.",
+                )
+            },
             confirmButton = { TextButton(onClick = { confirmCancel = false; vm.cancel() }) { Text("Cancel token") } },
             dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text("Keep it") } },
         )
@@ -274,6 +344,81 @@ private fun BookingSummary(token: QueueToken, shopName: String, currency: String
             SummaryRow("Time needed", "about ${token.durationMinutes} min")
             if (priced.isNotEmpty() && priced.size == names.size) SummaryRow("Total", formatPrice(priced.sumOf { it.price }, currency) + " (pay at the shop)")
             SummaryRow("Booked", java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(token.createdAtMillis)))
+        }
+    }
+}
+
+/**
+ * "I'm here" for a booking on its day. Shown from an hour before. Picture first: a big hand,
+ * green when the shop knows they've arrived, orange when they're late.
+ */
+@Composable
+private fun CheckInCard(token: QueueToken, utcOffsetMinutes: Int, now: Long, busy: Boolean, onCheckIn: () -> Unit) {
+    val at = token.bookedFor ?: return
+    val start = com.sabil.qnow.domain.queue.BookingSlots.startMillis(token.dayKey, at, utcOffsetMinutes)
+    val phase = com.sabil.qnow.domain.queue.BookingSlots.phase(token, now, utcOffsetMinutes)
+    val green = Color(0xFF43A047)
+    val orange = Color(0xFFEF6C00)
+    when {
+        token.arrivedAtMillis != null -> QCard(Modifier.fillMaxWidth(), color = Color(0xFFE8F5E9)) {
+            Row(Modifier.padding(Space.lg), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape).background(green), contentAlignment = Alignment.Center) {
+                    Text("✓", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+                }
+                Spacer(Modifier.width(Space.md))
+                Column {
+                    Text("The shop knows you're here", style = MaterialTheme.typography.titleMedium, color = Color(0xFF1B5E20))
+                    Text(
+                        if (phase == com.sabil.qnow.domain.queue.BookingSlots.Phase.UPCOMING) "You go to the next free chair at ${com.sabil.qnow.domain.model.clockTime(at)}."
+                        else "You go to the next free chair.",
+                        style = MaterialTheme.typography.bodyMedium, color = Color(0xFF1B5E20),
+                    )
+                }
+            }
+        }
+        // Too early to be at the shop: the reminders will come.
+        now < start - 60 * 60_000L -> Unit
+        else -> {
+            val late = phase == com.sabil.qnow.domain.queue.BookingSlots.Phase.LATE
+            if (late) {
+                QCard(Modifier.fillMaxWidth(), color = Color(0xFFFFF3E0)) {
+                    Row(Modifier.padding(Space.lg), verticalAlignment = Alignment.CenterVertically) {
+                        Text("⏰", style = MaterialTheme.typography.headlineMedium)
+                        Spacer(Modifier.width(Space.md))
+                        Text(
+                            "You're more than ${com.sabil.qnow.domain.queue.BookingSlots.LATE_MINUTES} minutes late, so the line moved on. Tap below when you get there: you go next.",
+                            style = MaterialTheme.typography.bodyMedium, color = Color(0xFF8D4A00),
+                        )
+                    }
+                }
+            }
+            PrimaryButton(
+                "✋  I'm here", onClick = onCheckIn, loading = busy, height = 72.dp,
+                containerColor = if (late) orange else green, contentColor = Color.White,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                "Tap only when you're at the shop.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+/** Where a booking request stands: a big picture (⏳ ✅ 🙏), one line, and a kind explanation. */
+@Composable
+private fun RequestStatusCard(emoji: String, background: Color, textColor: Color, title: String, body: String) {
+    QCard(Modifier.fillMaxWidth(), color = background) {
+        Row(Modifier.padding(Space.lg), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White.copy(alpha = 0.7f)), contentAlignment = Alignment.Center) {
+                Text(emoji, style = MaterialTheme.typography.headlineSmall)
+            }
+            Spacer(Modifier.width(Space.md))
+            Column {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = textColor)
+                Text(body, style = MaterialTheme.typography.bodyMedium, color = textColor)
+            }
         }
     }
 }
@@ -307,25 +452,51 @@ private fun TokenHero(state: TokenUiState) {
                 drawArc(Brand.Coral, -90f, 360f * progress, false, Offset(inset, inset), Size(size.width - stroke, size.height - stroke), style = Stroke(stroke, cap = StrokeCap.Round))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if (token.isBooking) "BOOKED" else "TOKEN", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.75f))
+                Text(
+                    when {
+                        token.isRequest -> "REQUEST"
+                        token.status == TokenStatus.DECLINED -> "BOOKING"
+                        token.isBooking -> "BOOKED"
+                        else -> "TOKEN"
+                    },
+                    style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.75f),
+                )
                 com.sabil.qnow.ui.components.TokenMark(token)
             }
         }
         Spacer(Modifier.height(Space.lg))
-        AnimatedContent(token.status to wait, label = "status") { (status, minutes) ->
+        val phase = state.live?.let { com.sabil.qnow.domain.queue.BookingSlots.phase(token, state.nowMillis, it.business.utcOffsetMinutes) }
+        AnimatedContent(Triple(token.status, wait, phase), label = "status") { (status, minutes, ph) ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val offset = state.live?.business?.utcOffsetMinutes ?: com.sabil.qnow.data.messaging.BookingReminders.phoneOffset()
+                val whenText = token.bookedFor?.let { "${bookingDayLabel(token.dayKey)} at ${com.sabil.qnow.domain.model.clockTime(it)}" }.orEmpty()
                 val (title, subtitle) = when {
                     token.status.isActive && token.dayKey < todayKey() -> "Token expired" to "This token was for an earlier day. Book a new one anytime."
+                    // A request the shop never answered before its time.
+                    token.isRequest && com.sabil.qnow.domain.queue.BookingSlots.requestExpired(token, state.nowMillis, offset) ->
+                        "Not confirmed" to "The shop didn't answer in time, so this isn't booked. Please pick another time."
+                    // Asked, waiting for the barber's yes.
+                    token.isRequest -> "Request sent ⏳" to "Waiting for the barber to confirm $whenText"
+                    // The shop couldn't take it: said kindly.
+                    status == TokenStatus.DECLINED -> "Sorry, not this time" to (token.declineReason ?: com.sabil.qnow.domain.model.DeclineReason.AWAY).customerText
                     // A booking for a later day: just the date and time to come.
                     token.isBooking && status == TokenStatus.WAITING && token.dayKey > todayKey() ->
-                        "You're booked" to "Come on ${bookingDayLabel(token.dayKey)} at ${com.sabil.qnow.domain.model.clockTime(token.bookedFor!!)}"
+                        "You're booked ✅" to "Confirmed · Come on $whenText"
+                    // Late and not here yet: the line has moved on; tell them how to get back in.
+                    ph == com.sabil.qnow.domain.queue.BookingSlots.Phase.LATE ->
+                        "You're late" to "The line moved on. Tap ✋ I'm here when you arrive and you go next."
+                    // Booked for later today: the time first, then how long until then.
+                    token.isBooking && ph == com.sabil.qnow.domain.queue.BookingSlots.Phase.UPCOMING ->
+                        "Today ${com.sabil.qnow.domain.model.clockTime(token.bookedFor!!)}" to "Your chair ≈ ${com.sabil.qnow.ui.components.clockAfter(minutes)} · in ${formatMinutes(minutes)}"
                     else -> when (status) {
-                    TokenStatus.WAITING -> formatMinutes(minutes) to if (minutes <= 5) "Almost there — head over now" else "estimated time remaining"
+                    TokenStatus.WAITING -> formatMinutes(minutes) to if (minutes <= 5) "Almost there — head over now" else "your turn ≈ ${com.sabil.qnow.ui.components.clockAfter(minutes)}"
                     TokenStatus.SERVING -> "It's your turn!" to "Please go to the counter"
                     TokenStatus.GRACE -> "You've been called" to "Please come in now, or your token will be skipped"
                     TokenStatus.DONE -> "All done" to "Thanks for visiting"
                     TokenStatus.NO_SHOW -> "Token skipped" to "You weren't there when called. You can book again."
-                    TokenStatus.CANCELLED -> "Token cancelled" to "You can book again anytime"
+                    TokenStatus.CANCELLED -> (if (token.isBooking) "Booking cancelled" else "Token cancelled") to "You can book again anytime"
+                    TokenStatus.REQUESTED -> "Request sent ⏳" to "Waiting for the barber to confirm"
+                    TokenStatus.DECLINED -> "Sorry, not this time" to "Please pick another time"
                     }
                 }
                 Text(title, style = MaterialTheme.typography.headlineLarge, color = Color.White, textAlign = TextAlign.Center)
@@ -367,7 +538,7 @@ fun MyTokensScreen(onToken: (String, String) -> Unit, onFind: () -> Unit, vm: My
                 }
                 else -> {
                     if (state.upcoming.isNotEmpty()) {
-                        item { SectionLabel("📅 Upcoming bookings") }
+                        item { SectionLabel("🗓️ Upcoming bookings") }
                         items(state.upcoming, key = { "up-" + it.ref.businessId + it.ref.tokenId }) { a ->
                             UpcomingBookingRow(a, Modifier.animateItem()) { onToken(a.ref.businessId, a.ref.tokenId) }
                         }
@@ -397,46 +568,6 @@ fun MyTokensScreen(onToken: (String, String) -> Unit, onFind: () -> Unit, vm: My
     }
 }
 
-/**
- * Many phones close apps in the background to save battery; then the shop's call can't ring.
- * Shown only until the customer allows QNow to keep running (one tap, asked by Android itself).
- */
-@android.annotation.SuppressLint("BatteryLife")
-@Composable
-private fun KeepRunningCard() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val power = remember { context.getSystemService(android.os.PowerManager::class.java) }
-    var allowed by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(context.packageName)) }
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-        allowed = power.isIgnoringBatteryOptimizations(context.packageName)
-    }
-    if (allowed) return
-    QCard(Modifier.fillMaxWidth(), color = Color(0xFFFFF3E0)) {
-        Row(Modifier.padding(Space.lg), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFFFFA000)), contentAlignment = Alignment.Center) {
-                Text("🔋", style = MaterialTheme.typography.titleLarge)
-            }
-            Spacer(Modifier.width(Space.md))
-            Text(
-                "So the shop's calls can ring, let QNow keep running in the background.",
-                style = MaterialTheme.typography.bodyMedium, color = Color(0xFF5D4037), modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(Space.sm))
-            androidx.compose.material3.Button(
-                onClick = {
-                    runCatching {
-                        context.startActivity(
-                            android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
-                                .setData(android.net.Uri.parse("package:${context.packageName}")),
-                        )
-                    }
-                },
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF43A047), contentColor = Color.White),
-            ) { Text("Allow") }
-        }
-    }
-}
-
 /** A booking for a later day: big calendar date, time and shop. */
 @Composable
 private fun UpcomingBookingRow(a: ActiveToken, modifier: Modifier = Modifier, onClick: () -> Unit) {
@@ -455,6 +586,9 @@ private fun UpcomingBookingRow(a: ActiveToken, modifier: Modifier = Modifier, on
                 Text(com.sabil.qnow.domain.model.clockTime(a.token.bookedFor ?: 0), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(a.ref.businessName.removePrefix("[Bot] "), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 a.token.serviceName?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                Spacer(Modifier.height(Space.xs))
+                // Where it stands, by colour and picture: amber ⏳ waiting for the shop, green ✅ confirmed.
+                if (a.token.isRequest) Pill("⏳ Waiting for OK", Color(0xFFEF6C00)) else Pill("✅ Confirmed", Color(0xFF2E7D32))
             }
             Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -554,11 +688,16 @@ private fun PastTokenRow(a: ActiveToken, modifier: Modifier = Modifier, onClick:
         a.token.status == TokenStatus.DONE -> "Completed" to ext.open
         a.token.status == TokenStatus.NO_SHOW -> "Skipped" to ext.closed
         a.token.status == TokenStatus.CANCELLED -> "Cancelled" to MaterialTheme.colorScheme.onSurfaceVariant
+        a.token.status == TokenStatus.DECLINED -> "Not available" to Color(0xFFEF6C00)
+        a.token.status == TokenStatus.REQUESTED -> "Not confirmed" to MaterialTheme.colorScheme.onSurfaceVariant
         else -> "In line" to MaterialTheme.colorScheme.primary
     }
     QCard(modifier.fillMaxWidth(), onClick = onClick) {
         Row(Modifier.padding(horizontal = Space.lg, vertical = Space.md), verticalAlignment = Alignment.CenterVertically) {
-            Box(
+            if (a.token.isBooking) {
+                // A booking has no number: its date as a small calendar page.
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { com.sabil.qnow.ui.components.CalendarTile(a.token.dayKey, width = 40.dp) }
+            } else Box(
                 Modifier.size(48.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 contentAlignment = Alignment.Center,
             ) { Text("#${a.token.number}", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }

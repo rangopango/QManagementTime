@@ -22,6 +22,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
@@ -81,10 +84,21 @@ import javax.inject.Inject
 
 @HiltViewModel
 class SellerProfileViewModel @Inject constructor(
-    businesses: BusinessRepository,
+    private val businesses: BusinessRepository,
     private val auth: AuthRepository,
     private val settings: AppSettings,
 ) : ViewModel() {
+    val savingBooking = MutableStateFlow(false)
+    val bookingError = MutableStateFlow<String?>(null)
+
+    /** Book-ahead rules for the shop. */
+    fun saveBooking(on: Boolean, days: Int, seats: Int?, autoAccept: Boolean, done: () -> Unit) = viewModelScope.launch {
+        savingBooking.value = true
+        runCatching { businesses.saveBookingSettings(on, days, seats, autoAccept) }
+            .onSuccess { bookingError.value = null; done() }
+            .onFailure { bookingError.value = "Couldn't save. Check your connection and try again." }
+        savingBooking.value = false
+    }
     val business = businesses.observeMyBusiness().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val owner = MutableStateFlow<BusinessPrivate?>(null)
     val account = auth.account()
@@ -100,7 +114,17 @@ class SellerProfileViewModel @Inject constructor(
     fun signOut() = viewModelScope.launch { auth.signOut() }
 }
 
-private enum class SellerDialog { THEME, LANGUAGE, SIGN_OUT }
+private enum class SellerDialog { THEME, LANGUAGE, SIGN_OUT, BOOKING }
+
+/** "2 weeks", "1 month", "1 year" for the book-ahead window. */
+fun aheadLabel(days: Int): String = when {
+    days >= 365 -> "1 year"
+    days >= 180 -> "6 months"
+    days >= 60 -> "${days / 30} months"
+    days >= 30 -> "1 month"
+    days % 7 == 0 -> "${days / 7} weeks"
+    else -> "$days days"
+}
 
 /** The seller's own page: shop details, tools (poster, TV screen, voice), settings and sign out. */
 @Composable
@@ -129,6 +153,23 @@ fun SellerProfileScreen(
                 SettingRow(Icons.Rounded.Call, "Phone", owner?.phone?.ifBlank { null } ?: "-", showArrow = false)
                 biz?.let { b ->
                     if (b.ratingCount > 0) SettingRow(Icons.Rounded.Star, "Rating", "%.1f ★ from %d reviews".format(b.rating, b.ratingCount), showArrow = false)
+                }
+            }
+        }
+
+        // Booking ahead: on/off, how far ahead, and how many chairs take bookings.
+        biz?.let { b ->
+            item { SectionTitle("Booking ahead") }
+            item {
+                SettingsGroup {
+                    val seats = com.sabil.qnow.domain.queue.BookingSlots.seats(b)
+                    SettingRow(
+                        Icons.Rounded.CalendarMonth, "Customers can book a time",
+                        if (b.bookingOn) "Up to ${aheadLabel(b.bookAheadDays)} ahead · $seats of ${b.chairs} chair${if (b.chairs == 1) "" else "s"} · " +
+                            (if (b.autoAccept) "accepted automatically" else "you approve each one")
+                        else "Off: only tokens for today",
+                        onClick = { dialog = SellerDialog.BOOKING },
+                    )
                 }
             }
         }
@@ -202,8 +243,109 @@ fun SellerProfileScreen(
             },
             confirmButton = { TextButton(onClick = { dialog = null }) { Text("Done") } },
         )
+        SellerDialog.BOOKING -> biz?.let { b ->
+            val saving by vm.savingBooking.collectAsStateWithLifecycle()
+            val error by vm.bookingError.collectAsStateWithLifecycle()
+            BookingSettingsDialog(b, saving, error, onDismiss = { dialog = null }) { on, days, seats, auto ->
+                vm.saveBooking(on, days, seats, auto) { dialog = null }
+            }
+        }
         null -> Unit
     }
+}
+
+/**
+ * Book-ahead settings in one small window: a big switch, how far ahead (chips), and how many
+ * chairs take bookings (− / +), with a plain line saying what walk-ins keep.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun BookingSettingsDialog(
+    biz: Business,
+    saving: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    onSave: (Boolean, Int, Int?, Boolean) -> Unit,
+) {
+    var on by remember { mutableStateOf(biz.bookingOn) }
+    var auto by remember { mutableStateOf(biz.autoAccept) }
+    var days by remember { mutableStateOf(com.sabil.qnow.domain.queue.BookingSlots.AHEAD_CHOICES.minBy { kotlin.math.abs(it - biz.bookAheadDays) }) }
+    var seats by remember { mutableStateOf(com.sabil.qnow.domain.queue.BookingSlots.seats(biz)) }
+    val green = Color(0xFF43A047)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { androidx.compose.material3.Icon(Icons.Rounded.CalendarMonth, null, tint = green) },
+        title = { Text("Booking ahead") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Customers can book a time", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    Switch(checked = on, onCheckedChange = { on = it })
+                }
+                if (on) {
+                    Spacer(Modifier.size(Space.md))
+                    // You approve each request (default), or they're confirmed straight away.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Accept automatically", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                if (auto) "Bookings are confirmed straight away" else "Off: you approve each request ✓",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = auto, onCheckedChange = { auto = it })
+                    }
+                    Spacer(Modifier.size(Space.lg))
+                    Text("How far ahead?", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.size(Space.xs))
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Space.sm),
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Space.sm),
+                    ) {
+                        com.sabil.qnow.domain.queue.BookingSlots.AHEAD_CHOICES.forEach { d ->
+                            androidx.compose.material3.FilterChip(
+                                selected = d == days, onClick = { days = d },
+                                label = { Text(aheadLabel(d)) }, shape = CircleShape,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.size(Space.lg))
+                    Text("Chairs that take bookings", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.size(Space.xs))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.FilledTonalIconButton(onClick = { seats = (seats - 1).coerceAtLeast(1) }, enabled = seats > 1) {
+                            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Remove, "Fewer")
+                        }
+                        Text("$seats", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(horizontal = Space.lg))
+                        androidx.compose.material3.FilledTonalIconButton(onClick = { seats = (seats + 1).coerceAtMost(biz.chairs) }, enabled = seats < biz.chairs) {
+                            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Add, "More")
+                        }
+                        Text(" of ${biz.chairs}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.size(Space.xs))
+                    val free = biz.chairs - seats
+                    Text(
+                        if (free > 0) "Walk-ins always keep $free chair${if (free == 1) "" else "s"}, so the line keeps moving."
+                        else "Every chair can be booked. Walk-ins wait for gaps between bookings.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (free > 0) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFFEF6C00),
+                    )
+                }
+                if (error != null) {
+                    Spacer(Modifier.size(Space.sm))
+                    Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.Button(
+                onClick = { onSave(on, days, seats.takeIf { it != com.sabil.qnow.domain.queue.BookingSlots.defaultSeats(biz.chairs) }, auto) },
+                enabled = !saving,
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = green, contentColor = Color.White),
+            ) { Text(if (saving) "Saving…" else "Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

@@ -31,8 +31,8 @@ android {
         applicationId = "com.sabil.qnow"
         minSdk = 26
         targetSdk = 37
-        versionCode = 11
-        versionName = "2.2.2"
+        versionCode = 13
+        versionName = "2.3.0"
         // Real phones and tablets are ARM; x86 copies (emulators only) doubled the APK size.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
 

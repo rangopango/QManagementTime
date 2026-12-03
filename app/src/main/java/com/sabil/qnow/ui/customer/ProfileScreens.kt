@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
@@ -224,6 +225,18 @@ fun ProfileScreen(
                 SettingsGroup {
                     SettingRow(Icons.Rounded.DarkMode, "Appearance", theme.label) { dialog = ProfileDialog.Theme }
                     SettingRow(Icons.Rounded.Notifications, "Notifications", "Queue alerts and live token") { openNotificationSettings(context) }
+                    // Whether the phone lets QNow keep running: green ✅ or orange ⚠️, tap for why and to allow.
+                    val keepRunning = rememberKeepRunningAllowed()
+                    var explainKeepRunning by remember { mutableStateOf(false) }
+                    SettingRow(
+                        Icons.Rounded.BatteryChargingFull, "Keep QNow running",
+                        if (keepRunning) "✅ Allowed: calls and alerts reach you" else "⚠️ Not allowed: you may miss calls and alerts. Tap to fix",
+                        tint = if (keepRunning) MaterialTheme.colorScheme.onSurface else Color(0xFFEF6C00),
+                        showArrow = !keepRunning,
+                    ) { if (!keepRunning) explainKeepRunning = true }
+                    if (explainKeepRunning) {
+                        KeepRunningDialog(onAllow = { explainKeepRunning = false; askToKeepRunning(context) }, onDismiss = { explainKeepRunning = false })
+                    }
                     SettingRow(Icons.Rounded.LocationOn, "Location permission", "Used to find shops near you") { openAppSettings(context) }
                     SettingRow(Icons.Rounded.Language, "Language", language.nativeName) { dialog = ProfileDialog.Language }
                 }
@@ -574,7 +587,7 @@ private fun BackTitle(title: String, onBack: () -> Unit) {
 // ---------------------------------------------------------------- Help centre
 
 private val faqs = listOf(
-    "How does booking a token work?" to "Open a shop, pick a service and tap Book token. You get the next number in that shop's queue for today. Numbers restart every day.",
+    "How does booking a token work?" to "Open a shop, pick a service and tap Get token now. You get the next number in that shop's queue for today. Numbers restart every day. To come another day or at a set time, tap Book for later.",
     "How is my waiting time worked out?" to "QNow adds up the time of each service ahead of you and shares it across the chairs that are working. It updates live whenever the queue moves.",
     "When will I get notified?" to "At about 15 minutes to go, about 5 minutes to go, and when it's your turn. While you hold a token, a silent notification shows your place in line.",
     "I'm not getting alerts. What should I do?" to "Make sure notifications are on for QNow (Profile → Notifications), keep your phone online, and turn off battery saving for QNow if your phone has it.",

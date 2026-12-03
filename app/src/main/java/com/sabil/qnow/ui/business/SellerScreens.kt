@@ -80,7 +80,7 @@ import java.time.format.DateTimeFormatter
 
 /** Coloured header used by the seller's Summary, Offers and Staff tabs. */
 @Composable
-private fun SellerHeader(title: String, subtitle: String) {
+internal fun SellerHeader(title: String, subtitle: String) {
     Box(Modifier.fillMaxWidth().background(QNowTheme.extended.heroGradient)) {
         Column(Modifier.statusBarsPadding().padding(start = Space.screen, end = Space.screen, top = Space.lg, bottom = Space.xl)) {
             Text(title, style = MaterialTheme.typography.headlineSmall, color = Color.White)
@@ -249,9 +249,10 @@ fun StaffScreen(vm: StaffViewModel = hiltViewModel()) {
                             Text(st.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                             IconButton(onClick = { confirmRemove = st }) { Icon(Icons.Rounded.Delete, "Remove ${st.name}") }
                         }
-                        Text("Photos of their work (up to 3). Customers see them when picking a barber.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(Space.sm))
-                        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        Text("📷 Show ${st.name}'s work in the Gallery tab: tag each photo with their name.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // Older photos added here before the Gallery existed: still shown, and removable.
+                        if (st.photoIds.isNotEmpty()) Spacer(Modifier.height(Space.sm))
+                        if (st.photoIds.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                             st.photoIds.forEach { pid ->
                                 Box {
                                     PhotoThumb(photos[pid]?.bytes, Modifier.size(84.dp))
@@ -262,16 +263,6 @@ fun StaffScreen(vm: StaffViewModel = hiltViewModel()) {
                                         contentAlignment = Alignment.Center,
                                     ) { Icon(Icons.Rounded.Close, null, Modifier.size(16.dp), tint = Color.White) }
                                 }
-                            }
-                            if (st.photoIds.size < 3) {
-                                Box(
-                                    Modifier.size(84.dp).clip(MaterialTheme.shapes.medium)
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                        .clickable(enabled = !s.saving, onClickLabel = "Add a photo") {
-                                            picker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) { Icon(Icons.Rounded.AddAPhoto, "Add a photo", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                             }
                         }
                     }

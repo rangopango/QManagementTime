@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.callbackFlow
  * businesses/{bizId}/holders/{id}    who holds each token (business owner + that customer)
  * businesses/{bizId}/reviews/{uid}   anonymous rating + comment (anyone signed in)
  * businesses/{bizId}/photos/{id}     compressed shop photos as bytes (anyone signed in; owner writes)
+ * businesses/{bizId}/gallery/{id}    "Our work": preview + barber + look name; full photo in photos/{id}
  * promos/{id}                        home banners, written from the console only
  */
 object Paths {
@@ -37,6 +38,7 @@ object Paths {
     const val HOLDERS = "holders"
     const val REVIEWS = "reviews"
     const val PHOTOS = "photos"
+    const val GALLERY = "gallery"
     const val PROMOS = "promos"
 }
 

@@ -146,26 +146,31 @@ class FirestoreQueueRepository @Inject constructor(
         val duration = service?.durationMinutes ?: business.averageServiceMinutes
         val dayTokens = tokensOn(business.id, dayKey)
         val seat = BookingSlots.freeSeat(dayTokens, business, startMinute, duration) ?: throw SlotTakenException()
-        val id = "$dayKey-b$startMinute-$seat"
+        // A time and seat booked before and freed again gets the next "-n" id.
+        val attempt = BookingSlots.nextAttempt(dayTokens, startMinute, seat)
+        val id = BookingSlots.bookingId(dayKey, startMinute, seat, attempt)
         val worker = staff?.takeIf { s -> business.staff.any { it.id == s.id } }
+        // The shop says yes first, unless it accepts bookings automatically.
+        val status = if (business.autoAccept) TokenStatus.WAITING else TokenStatus.REQUESTED
         db.runTransaction { tx ->
             val ref = tokens(business.id).document(id)
             if (tx.get(ref).exists()) throw SlotTakenException()
-            tx.set(ref, mapOf(
-                "dayKey" to dayKey,
-                "number" to 0,
-                "status" to TokenStatus.WAITING.name,
-                "serviceId" to service?.id,
-                "serviceName" to service?.name,
-                "durationMinutes" to duration,
-                "price" to (service?.price ?: 0.0),
-                "staffId" to worker?.id,
-                "staffName" to worker?.name,
-                "source" to TokenSource.BOOKING.name,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "bookedFor" to startMinute,
-                "seat" to seat,
-            ))
+            tx.set(ref, buildMap {
+                put("dayKey", dayKey)
+                put("number", 0)
+                put("status", status.name)
+                put("serviceId", service?.id)
+                put("serviceName", service?.name)
+                put("durationMinutes", duration)
+                put("price", service?.price ?: 0.0)
+                put("staffId", worker?.id)
+                put("staffName", worker?.name)
+                put("source", TokenSource.BOOKING.name)
+                put("createdAt", FieldValue.serverTimestamp())
+                put("bookedFor", startMinute)
+                put("seat", seat)
+                if (attempt > 0) put("attempt", attempt)
+            })
             tx.set(holders(business.id).document(id), mapOf("customerId" to uid, "label" to label, "dayKey" to dayKey))
             tx.set(me().collection(Paths.MY_TOKENS).document("${business.id}_$id"), mapOf(
                 "businessId" to business.id,
@@ -198,6 +203,25 @@ class FirestoreQueueRepository @Inject constructor(
             "status" to TokenStatus.CANCELLED.name,
             "completedAt" to FieldValue.serverTimestamp(),
         )).await()
+    }
+
+    override suspend fun approveBooking(businessId: String, tokenId: String) {
+        tokens(businessId).document(tokenId).update(mapOf(
+            "status" to TokenStatus.WAITING.name,
+            "confirmedAt" to FieldValue.serverTimestamp(),
+        )).await()
+    }
+
+    override suspend fun declineBooking(businessId: String, tokenId: String, reason: com.sabil.qnow.domain.model.DeclineReason) {
+        tokens(businessId).document(tokenId).update(mapOf(
+            "status" to TokenStatus.DECLINED.name,
+            "declineReason" to reason.name,
+            "completedAt" to FieldValue.serverTimestamp(),
+        )).await()
+    }
+
+    override suspend fun checkIn(businessId: String, tokenId: String) {
+        tokens(businessId).document(tokenId).update("arrivedAt", FieldValue.serverTimestamp()).await()
     }
 
     override suspend fun markVisitDone(businessId: String, tokenId: String) {

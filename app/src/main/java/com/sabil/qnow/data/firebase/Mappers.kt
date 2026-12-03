@@ -77,6 +77,10 @@ fun DocumentSnapshot.toBusiness(): Business? {
         loyaltyEvery = int("loyaltyEvery"),
         loyaltyReward = str("loyaltyReward").orEmpty(),
         upiId = str("upiId")?.takeIf { it.isNotBlank() },
+        bookingOn = getBoolean("bookingOn") ?: true,
+        autoAccept = getBoolean("autoAccept") ?: false,
+        bookAheadDays = int("bookAheadDays", 60).coerceIn(1, 366),
+        bookingSeats = getLong("bookingSeats")?.toInt()?.takeIf { it > 0 },
         queue = QueueCounter(
             dayKey = queue?.num("dayKey")?.toLong() ?: 0,
             lastNumber = queue?.num("lastNumber")?.toInt() ?: 0,
@@ -122,6 +126,22 @@ fun DocumentSnapshot.toToken(businessId: String): QueueToken? {
         staffName = str("staffName"),
         paidBy = str("paidBy")?.let { v -> com.sabil.qnow.domain.model.PaidBy.entries.firstOrNull { it.name == v } },
         bookedFor = getLong("bookedFor")?.toInt(),
+        arrivedAtMillis = millis("arrivedAt"),
+        seat = getLong("seat")?.toInt(),
+        confirmedAtMillis = millis("confirmedAt"),
+        declineReason = str("declineReason")?.let { v -> com.sabil.qnow.domain.model.DeclineReason.entries.firstOrNull { it.name == v } },
+    )
+}
+
+fun DocumentSnapshot.toGalleryPhoto(): com.sabil.qnow.domain.model.GalleryPhoto? {
+    if (!exists()) return null
+    return com.sabil.qnow.domain.model.GalleryPhoto(
+        id = id,
+        thumb = getBlob("thumb")?.toBytes() ?: return null,
+        staffId = str("staffId"),
+        staffName = str("staffName"),
+        style = str("style").orEmpty(),
+        createdAtMillis = millis("createdAt") ?: 0,
     )
 }
 

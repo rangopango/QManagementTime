@@ -2,6 +2,26 @@
 
 All notable changes to this project. Newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## [QNow 2.3.0] — 2026-12-03
+
+Book ahead, both sides agree.
+
+### Added
+- Book for later with a month calendar, up to a year ahead (each shop picks 2 weeks to 1 year); times grouped morning / afternoon / evening
+- Booking requests: the customer sends a request, the barber taps Approve or kindly says "Can't make it" (already booked, closed that day, can't make it); the customer is notified either way. Shops can switch on auto-accept
+- Reminders for confirmed bookings: the evening before, the morning of the day, an hour before and at the time
+- Fair line: bookings show in the real order with everyone's wait; a booked customer more than 10 minutes late doesn't hold up the line, and goes next after tapping ✋ I'm here (or the shop taps Arrived)
+- Waits show a clock time ("your turn ≈ 4:50 PM")
+- Gallery for shops: photos of their best looks, tagged with the barber; customers see "Our work" and can book that barber
+- Shop settings for booking: on/off, how far ahead, chairs for bookings, auto-accept
+- "Get token now" and "Book for later" buttons, clear in words and pictures
+- The 🔋 bar is one big button with a friendly explanation; missed calls and skipped turns say when the phone wasn't letting QNow run; Profile shows "Keep QNow running"
+
+### Fixed
+- Calendar pictures show the real date (the 📅 emoji always showed "July 17")
+- A cancelled booking time can be booked again
+- Average wait in Summary no longer counts bookings made days ahead
+
 ## [QNow 2.2.2] — 2026-12-01
 
 ### Added

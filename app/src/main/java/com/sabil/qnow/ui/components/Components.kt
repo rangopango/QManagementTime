@@ -58,6 +58,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.rounded.CalendarMonth as EventIcon
 import com.sabil.qnow.domain.model.BusinessStatus
 import com.sabil.qnow.ui.theme.QNowTheme
 import com.sabil.qnow.ui.theme.Space
@@ -312,12 +314,36 @@ fun TokenMark(token: com.sabil.qnow.domain.model.QueueToken, modifier: Modifier 
     }
     val d = java.time.LocalDate.ofEpochDay(token.dayKey)
     androidx.compose.foundation.layout.Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("📅", style = style.copy(fontSize = style.fontSize * 0.6f))
+        // A drawn calendar page with the booking's own month and day (the 📅 emoji always shows "July 17").
+        CalendarTile(token.dayKey, width = (style.fontSize.value * 0.95f).coerceAtLeast(28f).dp)
+        Spacer(Modifier.height(4.dp))
         Text(com.sabil.qnow.domain.model.clockTime(booked), style = style.copy(fontSize = style.fontSize * 0.45f), color = color, fontWeight = FontWeight.Bold)
         Text(
             "${d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())} ${d.dayOfMonth} ${d.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())}",
             style = MaterialTheme.typography.labelLarge, color = color.copy(alpha = 0.85f),
         )
+    }
+}
+
+/**
+ * A small calendar page: a red band with the month, the day number big below. Readable as a
+ * picture, and always the real date (unlike the 📅 emoji, whose artwork says "July 17").
+ */
+@Composable
+fun CalendarTile(dayKey: Long, modifier: Modifier = Modifier, width: androidx.compose.ui.unit.Dp = 56.dp) {
+    val d = java.time.LocalDate.ofEpochDay(dayKey)
+    val corner = androidx.compose.foundation.shape.RoundedCornerShape(width * 0.18f)
+    androidx.compose.foundation.layout.Column(
+        modifier.width(width).clip(corner).background(Color.White),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.fillMaxWidth().background(Color(0xFFE5484D)).padding(vertical = (width.value * 0.03f).dp), contentAlignment = Alignment.Center) {
+            Text(
+                d.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()).uppercase(),
+                color = Color.White, fontSize = (width.value * 0.22f).sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            )
+        }
+        Text("${d.dayOfMonth}", color = Color(0xFF1F1F1F), fontSize = (width.value * 0.46f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -339,7 +365,17 @@ fun TokenChip(number: Int, highlighted: Boolean = false, serving: Boolean = fals
         Modifier.height(44.dp).widthIn(min = 64.dp).clip(MaterialTheme.shapes.small).background(bg).padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text.removePrefix("#"), style = if (text.startsWith("📅")) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium, color = fg, fontWeight = FontWeight.Bold)
+        val mark = com.sabil.qnow.domain.model.QueueToken.BOOKING_MARK
+        if (text.startsWith(mark)) {
+            // A booking: a plain calendar icon (no misleading date) and its time.
+            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.EventIcon, null, Modifier.size(16.dp), tint = fg)
+                Spacer(Modifier.width(3.dp))
+                Text(text.removePrefix(mark).trim(), style = MaterialTheme.typography.labelLarge, color = fg, fontWeight = FontWeight.Bold)
+            }
+        } else {
+            Text(text.removePrefix("#"), style = MaterialTheme.typography.titleMedium, color = fg, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
@@ -347,6 +383,13 @@ fun formatMinutes(minutes: Int): String = when {
     minutes <= 0 -> "Now"
     minutes < 60 -> "$minutes min"
     else -> "${minutes / 60} h ${minutes % 60} min"
+}
+
+/** The clock time [minutes] from now on this phone, e.g. "4:50 PM" (so people can plan, not just count). */
+fun clockAfter(minutes: Int, now: Long = System.currentTimeMillis()): String {
+    val at = now + minutes.coerceAtLeast(0) * 60_000L
+    val offset = java.util.TimeZone.getDefault().getOffset(at) / 60_000
+    return formatTime(com.sabil.qnow.domain.queue.BookingSlots.minuteOfDay(at, offset))
 }
 
 /** Price in the shop's own currency (e.g. ₹150), whole amounts without decimals. */

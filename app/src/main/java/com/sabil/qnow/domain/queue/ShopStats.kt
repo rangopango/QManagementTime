@@ -36,7 +36,8 @@ object ShopStats {
     fun day(dayKey: Long, tokens: List<QueueToken>, business: Business): DayStats {
         val day = tokens.filter { it.dayKey == dayKey }
         val done = day.filter { it.status == TokenStatus.DONE }
-        val waits = day.mapNotNull { t -> t.calledAtMillis?.let { ((it - t.createdAtMillis) / 60_000).toInt().coerceAtLeast(0) } }
+        // Bookings are made days ahead, so "time from booking to chair" isn't a wait: leave them out.
+        val waits = day.filter { !it.isBooking }.mapNotNull { t -> t.calledAtMillis?.let { ((it - t.createdAtMillis) / 60_000).toInt().coerceAtLeast(0) } }
         val offsetMs = business.utcOffsetMinutes * 60_000L
         val busiest = day.groupingBy { (((it.createdAtMillis + offsetMs) % 86_400_000L) / 3_600_000L).toInt() }
             .eachCount().maxByOrNull { it.value }?.key

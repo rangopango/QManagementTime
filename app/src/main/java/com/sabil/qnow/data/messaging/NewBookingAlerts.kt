@@ -89,7 +89,9 @@ class NewBookingAlerts @Inject constructor(
                     }
                     tokens.filter { it.id !in seen }.forEach { t ->
                         seen += t.id
-                        if (t.status == TokenStatus.WAITING && t.source != TokenSource.WALK_IN) {
+                        // A booking request rings too: the shop has to say yes.
+                        if ((t.status == TokenStatus.WAITING && t.source != TokenSource.WALK_IN) || t.status == TokenStatus.REQUESTED) {
+                            ShopRequestAlerts.markTold(context, t.id)
                             // Who booked arrives a moment after the token; wait briefly for the name.
                             scope.launch {
                                 repeat(6) { if (latestHolders[t.id] == null) delay(500) }
@@ -101,47 +103,55 @@ class NewBookingAlerts @Inject constructor(
         }
     }
 
-    private fun show(t: QueueToken, holder: TokenHolder?) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        createChannel()
-        val who = holder?.label?.takeIf { it.isNotBlank() } ?: "A customer"
-        val title: String
-        val text: String
-        if (t.bookedFor != null) {
-            val d = LocalDate.ofEpochDay(t.dayKey)
-            val day = "${d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault())} ${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())}"
-            title = "📅 New booking · $day, ${clockTime(t.bookedFor)}"
-        } else {
-            title = "🎟️ New token #${t.number}"
-        }
-        text = listOfNotNull(who, t.serviceName, t.staffName?.let { "wants $it" }).joinToString(" · ")
-        val open = PendingIntent.getActivity(
-            context, 7001,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val n = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setColor(ContextCompat.getColor(context, R.color.brand_primary))
-            .setContentTitle(title)
-            .setContentText(text)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_EVENT)
-            .setAutoCancel(true)
-            .setContentIntent(open)
-            .build()
-        @Suppress("MissingPermission")
-        NotificationManagerCompat.from(context).notify("booking/${t.id}", 2, n)
-    }
-
-    private fun createChannel() {
-        val ch = NotificationChannel(CHANNEL, "New bookings", NotificationManager.IMPORTANCE_HIGH)
-            .apply { description = "When a customer books at your shop" }
-        context.getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
-    }
+    private fun show(t: QueueToken, holder: TokenHolder?) = showShopAlert(context, t, holder?.label)
 
     private companion object {
-        const val CHANNEL = "new_bookings"
         const val TAG = "QNowBookings"
     }
 }
+
+/**
+ * The shop's notification for a new token, a new booking, or a booking request (which needs a
+ * yes). Shared by the live watcher and the 15-minute background check.
+ */
+internal fun showShopAlert(context: Context, t: QueueToken, holderLabel: String?) {
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+    val ch = NotificationChannel(SHOP_CHANNEL, "New bookings", NotificationManager.IMPORTANCE_HIGH)
+        .apply { description = "When a customer books or asks for a time at your shop" }
+    context.getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+    val who = holderLabel?.takeIf { it.isNotBlank() } ?: "A customer"
+    val title: String
+    var text = listOfNotNull(who, t.serviceName, t.staffName?.let { "wants $it" }).joinToString(" · ")
+    if (t.bookedFor != null) {
+        val d = LocalDate.ofEpochDay(t.dayKey)
+        val day = "${d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault())} ${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())}"
+        if (t.status == TokenStatus.REQUESTED) {
+            title = "🙋 Booking request · $day, ${clockTime(t.bookedFor)}"
+            text += ". Tap to approve."
+        } else {
+            title = "🗓️ New booking · $day, ${clockTime(t.bookedFor)}"
+        }
+    } else {
+        title = "🎟️ New token #${t.number}"
+    }
+    val open = PendingIntent.getActivity(
+        context, 7001,
+        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+    val n = NotificationCompat.Builder(context, SHOP_CHANNEL)
+        .setSmallIcon(R.drawable.ic_notification)
+        .setColor(ContextCompat.getColor(context, R.color.brand_primary))
+        .setContentTitle(title)
+        .setContentText(text)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setCategory(NotificationCompat.CATEGORY_EVENT)
+        .setAutoCancel(true)
+        .setContentIntent(open)
+        .build()
+    @Suppress("MissingPermission")
+    NotificationManagerCompat.from(context).notify("booking/${t.id}", 2, n)
+}
+
+private const val SHOP_CHANNEL = "new_bookings"

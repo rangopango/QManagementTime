@@ -247,14 +247,17 @@ data class DashboardState(
     val holders: Map<String, TokenHolder> = emptyMap(),
     val busy: Set<String> = emptySet(),
     val message: String? = null,
-    /** Bookings for later days, soonest first, with who booked. */
+    /** Confirmed bookings for later days, soonest first. */
     val upcoming: List<QueueToken> = emptyList(),
+    /** Who booked, for every booking from today on (requests and confirmed). */
     val upcomingHolders: Map<String, TokenHolder> = emptyMap(),
+    /** Booking requests waiting for the shop's yes, soonest first. */
+    val requests: List<QueueToken> = emptyList(),
 ) {
     val inChair: List<QueueToken> get() = live?.tokens.orEmpty().filter { it.status == TokenStatus.SERVING || it.status == TokenStatus.GRACE }
-    /** Everyone waiting, in serving order: due bookings, then numbers, then later bookings. */
+    /** Everyone waiting, in the order they'll be served (numbers and today's bookings mixed), late bookings last. */
     val waiting: List<QueueToken> get() = live?.let {
-        com.sabil.qnow.domain.queue.WaitEstimator.displayOrder(it.tokens, System.currentTimeMillis(), it.business.utcOffsetMinutes)
+        com.sabil.qnow.domain.queue.WaitEstimator.displayOrder(it.tokens, it.summary)
     }.orEmpty()
     /** Who can be called into a chair now (bookings only once their time has come). */
     val callable: List<QueueToken> get() = live?.let {
@@ -290,20 +293,28 @@ class DashboardViewModel @Inject constructor(
         .flatMapLatest { key -> if (key == null) flowOf(emptyMap()) else queue.observeHolders(key.first, key.second) }
         .catch { emit(emptyMap()) }
 
-    /** Bookings for the coming days (today's are already in the queue). */
-    private val upcoming = businesses.observeMyBusiness()
-        .map { biz -> biz?.let { it.id to DayKey.of(System.currentTimeMillis(), it.utcOffsetMinutes) } }
+    /**
+     * Bookings from today on: open requests (any day, including today) and confirmed bookings for
+     * the coming days (today's confirmed ones are already in the queue).
+     */
+    private val bookings = businesses.observeMyBusiness()
+        .map { biz -> biz?.let { Triple(it.id, DayKey.of(System.currentTimeMillis(), it.utcOffsetMinutes), it.utcOffsetMinutes) } }
         .distinctUntilChanged()
         .flatMapLatest { key ->
-            if (key == null) flowOf(emptyList<QueueToken>() to emptyMap())
-            else combine(queue.observeBookings(key.first, key.second + 1), queue.observeHoldersFrom(key.first, key.second + 1)) { t, h ->
-                t.filter { it.status == TokenStatus.WAITING }.sortedWith(compareBy({ it.dayKey }, { it.bookedFor })) to h
+            if (key == null) flowOf(Triple(emptyList<QueueToken>(), emptyList<QueueToken>(), emptyMap<String, TokenHolder>()))
+            else combine(queue.observeBookings(key.first, key.second), queue.observeHoldersFrom(key.first, key.second)) { t, h ->
+                val now = System.currentTimeMillis()
+                val byTime = compareBy<QueueToken>({ it.dayKey }, { it.bookedFor })
+                val requests = t.filter { it.status == TokenStatus.REQUESTED && !com.sabil.qnow.domain.queue.BookingSlots.requestExpired(it, now, key.third) }
+                    .sortedWith(byTime)
+                val upcoming = t.filter { it.status == TokenStatus.WAITING && it.dayKey > key.second }.sortedWith(byTime)
+                Triple(requests, upcoming, h)
             }
         }
-        .catch { emit(emptyList<QueueToken>() to emptyMap()) }
+        .catch { emit(Triple(emptyList(), emptyList(), emptyMap())) }
 
-    val state: StateFlow<DashboardState> = combine(live, holders, busy, message, upcoming) { l, h, b, m, up ->
-        DashboardState(loading = false, live = l, holders = h, busy = b, message = m, upcoming = up.first, upcomingHolders = up.second)
+    val state: StateFlow<DashboardState> = combine(live, holders, busy, message, bookings) { l, h, b, m, bk ->
+        DashboardState(loading = false, live = l, holders = h, busy = b, message = m, requests = bk.first, upcoming = bk.second, upcomingHolders = bk.third)
     }
         .onEach(::skipExpiredGrace)
         .onEach { s ->
@@ -355,8 +366,25 @@ class DashboardViewModel @Inject constructor(
 
     fun removeWaiting(token: QueueToken) = run(token.id) { biz()?.let { queue.markNoShow(it.id, token.id) } }
 
+    /** A booked customer walked in (e.g. late, or without the app open): they go to the next free chair. */
+    fun bookingArrived(token: QueueToken) = run(token.id) { biz()?.let { queue.checkIn(it.id, token.id) } }
+
     /** The shop cancels a future booking (e.g. it will be closed that day). */
     fun cancelBooking(token: QueueToken) = run(token.id) { biz()?.let { queue.cancelToken(it.id, token.id) } }
+
+    /** Yes to a booking request: the customer is told it's confirmed. */
+    fun approve(token: QueueToken) = run(token.id) {
+        val b = biz() ?: return@run
+        queue.approveBooking(b.id, token.id)
+        message.value = "Booking confirmed ✓ The customer gets a notification."
+    }
+
+    /** Can't take a request: the customer gets a kind message and can pick another time. */
+    fun decline(token: QueueToken, reason: com.sabil.qnow.domain.model.DeclineReason) = run(token.id) {
+        val b = biz() ?: return@run
+        queue.declineBooking(b.id, token.id, reason)
+        message.value = "Done. We told them kindly and asked them to pick another time."
+    }
 
     fun addWalkIn(service: Service?, label: String, staff: com.sabil.qnow.domain.model.Staff? = null) = run("walk-in") {
         val b = biz() ?: return@run

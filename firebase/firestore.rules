@@ -64,8 +64,15 @@ service cloud.firestore {
           'ownerId', 'name', 'category', 'address', 'lat', 'lng', 'geohash', 'photoIds', 'thumbnail',
           'services', 'hours', 'chairs', 'activeChairs', 'status', 'publicPhone', 'ratingSum',
           'ratingCount', 'utcOffsetMinutes', 'graceMinutes', 'queue', 'createdAt', 'updatedAt', 'currency', 'sponsor', 'staff',
-          'loyaltyEvery', 'loyaltyReward', 'upiId'])
+          'loyaltyEvery', 'loyaltyReward', 'upiId', 'bookingOn', 'bookAheadDays', 'bookingSeats', 'autoAccept'])
         && (d.get('staff', []) is list && d.get('staff', []).size() <= 20)
+        // Booking ahead: on/off, up to a year ahead, how many chairs take bookings (null = about half),
+        // and whether requests are confirmed without the shop's yes.
+        && d.get('bookingOn', true) is bool
+        && d.get('autoAccept', false) is bool
+        && (d.get('bookAheadDays', 60) is int && d.get('bookAheadDays', 60) >= 1 && d.get('bookAheadDays', 60) <= 366)
+        && (d.get('bookingSeats', null) == null
+            || (d.bookingSeats is int && d.bookingSeats >= 1 && d.bookingSeats <= 50))
         && (d.get('loyaltyEvery', 0) is int && d.get('loyaltyEvery', 0) >= 0 && d.get('loyaltyEvery', 0) <= 50)
         && optionalShortString(d.get('loyaltyReward', null), 60)
         && optionalShortString(d.get('upiId', null), 60)
@@ -175,7 +182,6 @@ service cloud.firestore {
           return (data().get('price', 0) is number && data().get('price', 0) >= 0)
             && optionalShortString(data().get('staffId', null), 64)
             && optionalShortString(data().get('staffName', null), 40)
-            && data().status == 'WAITING'
             && data().durationMinutes is int && data().durationMinutes >= 1 && data().durationMinutes <= 600
             && optionalShortString(data().get('serviceId', null), 64)
             && optionalShortString(data().get('serviceName', null), 80)
@@ -186,39 +192,74 @@ service cloud.firestore {
         function queueToken() {
           return data().keys().hasOnly(['dayKey', 'number', 'status', 'serviceId', 'serviceName',
                                         'durationMinutes', 'source', 'createdAt', 'price', 'staffId', 'staffName'])
+            && data().status == 'WAITING'
             && tokenId == string(data().dayKey) + '-' + string(data().number)
             && getAfter(bizDoc(bizId)).data.queue.dayKey == data().dayKey
             && getAfter(bizDoc(bizId)).data.queue.lastNumber == data().number
             && (data().source == 'APP' || (data().source == 'WALK_IN' && isBizOwner(bizId)));
         }
 
-        // A booking for a set time, today up to 30 days ahead. It has no number. Its id is
-        // "{day}-b{minute}-{seat}", and only about half the chairs (seats) can be booked at any
-        // time, so walk-ins always keep chairs. A booked seat can't be taken twice (the id exists).
+        // How many chairs take bookings at once: the shop's choice, or about half by default.
+        function seatAllowed(biz, seat) {
+          return seat < biz.chairs
+            && ((biz.get('bookingSeats', null) == null && seat * 2 + 1 <= biz.chairs)
+                || (biz.get('bookingSeats', null) != null && seat < biz.bookingSeats));
+        }
+
+        // A freed booking (cancelled, declined, skipped or done) no longer holds its time.
+        function freed(id) {
+          return get(tokenDoc(bizId, id)).data.status in ['CANCELLED', 'DECLINED', 'NO_SHOW', 'DONE'];
+        }
+
+        // A booking's id is "{day}-b{minute}-{seat}". When that time and seat were booked before and
+        // freed, the next booking gets "-1", "-2", … and only once the one before it is freed, so a
+        // seat is never held twice at the same time.
+        function bookingIdOk() {
+          let base = string(data().dayKey) + '-b' + string(data().bookedFor) + '-' + string(data().seat);
+          let n = data().get('attempt', 0);
+          return n is int && (
+            (n == 0 && tokenId == base)
+            || (n == 1 && tokenId == base + '-1' && freed(base))
+            || (n > 1 && n <= 50 && tokenId == base + '-' + string(n) && freed(base + '-' + string(n - 1))));
+        }
+
+        // A booking for a set time, from today up to the shop's window (at most a year). It has no
+        // number, so the walk-in numbers never get gaps. Only some chairs (seats) can be booked at
+        // any time, so walk-ins always keep chairs. The shop can switch booking off. A booking starts
+        // as a REQUEST the shop approves, unless the shop accepts bookings automatically.
         function bookingToken() {
           let biz = get(bizDoc(bizId)).data;
           let today = serverDayKey(biz.utcOffsetMinutes);
           return data().keys().hasOnly(['dayKey', 'number', 'status', 'serviceId', 'serviceName',
                                         'durationMinutes', 'source', 'createdAt', 'price', 'staffId', 'staffName',
-                                        'bookedFor', 'seat'])
+                                        'bookedFor', 'seat', 'attempt'])
+            && biz.get('bookingOn', true) == true
+            && (data().status == 'REQUESTED' || (data().status == 'WAITING' && biz.get('autoAccept', false) == true))
             && data().source == 'BOOKING'
             && data().number == 0
-            && data().dayKey is int && data().dayKey >= today && data().dayKey <= today + 30
+            && data().dayKey is int && data().dayKey >= today
+            && data().dayKey < today + biz.get('bookAheadDays', 60) && data().dayKey <= today + 366
             && data().bookedFor is int && data().bookedFor >= 0 && data().bookedFor < 1440
-            && data().seat is int && data().seat >= 0 && data().seat * 2 + 1 <= biz.chairs
-            && tokenId == string(data().dayKey) + '-b' + string(data().bookedFor) + '-' + string(data().seat);
+            && data().seat is int && data().seat >= 0 && seatAllowed(biz, data().seat)
+            && bookingIdOk();
         }
 
         allow create: if signedIn() && commonToken() && (queueToken() || bookingToken());
 
         allow update: if signedIn() && (
           // The business moves tokens through the queue; number and day never change.
+          // It also approves booking requests, or declines them with a kind reason.
           (isBizOwner(bizId)
             && !changed('number') && !changed('dayKey') && !changed('source') && !changed('createdAt')
-            && data().status in ['WAITING', 'SERVING', 'GRACE', 'DONE', 'NO_SHOW', 'CANCELLED'])
-          // The holder may cancel while still waiting.
-          || (resource.data.status == 'WAITING' && data().status == 'CANCELLED'
+            && data().status in ['REQUESTED', 'WAITING', 'SERVING', 'GRACE', 'DONE', 'NO_SHOW', 'CANCELLED', 'DECLINED']
+            && (!changed('declineReason') || data().declineReason in ['BUSY', 'CLOSED', 'AWAY']))
+          // The holder may cancel while still waiting (or while their request is still open).
+          || (resource.data.status in ['WAITING', 'REQUESTED'] && data().status == 'CANCELLED'
             && onlyChanged(['status', 'completedAt'])
+            && get(holderDoc(bizId, tokenId)).data.customerId == request.auth.uid)
+          // A booked customer at the shop says "I'm here" (server time only), so they go next.
+          || (resource.data.status == 'WAITING' && resource.data.get('bookedFor', null) != null
+            && onlyChanged(['arrivedAt']) && data().arrivedAt == request.time
             && get(holderDoc(bizId, tokenId)).data.customerId == request.auth.uid)
         );
         allow delete: if false;
@@ -246,6 +287,21 @@ service cloud.firestore {
           && data().keys().hasOnly(['data', 'createdAt'])
           && data().data is bytes && data().data.size() < 400000;
         allow delete: if isBizOwner(bizId);
+      }
+
+      // "Our work": a small preview of each look, the barber who did it and its name. The full
+      // photo is in photos/{same id}. Owner writes, anyone signed in reads.
+      match /gallery/{photoId} {
+        allow read: if signedIn();
+        allow create: if isBizOwner(bizId)
+          && data().keys().hasOnly(['thumb', 'staffId', 'staffName', 'style', 'createdAt'])
+          && data().thumb is bytes && data().thumb.size() < 80000
+          && optionalShortString(data().get('staffId', null), 64)
+          && optionalShortString(data().get('staffName', null), 40)
+          && isShortString(data().style, 40)
+          && data().createdAt == request.time;
+        allow delete: if isBizOwner(bizId);
+        allow update: if false;
       }
 
       // Anonymous reviews, one per customer, only after a completed visit.

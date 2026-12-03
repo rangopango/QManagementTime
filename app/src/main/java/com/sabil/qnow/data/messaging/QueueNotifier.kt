@@ -80,15 +80,17 @@ class QueueNotifier @Inject constructor(
         NotificationManagerCompat.from(context).notify(ONGOING_ID, ongoing(businessId, tokenId, title, text))
     }
 
-    fun show(alert: QueueAlert, businessId: String, tokenId: String, number: Int, businessName: String) {
+    /** [label] is "#12" for a token or "📅 4:30 PM" for a booking. */
+    fun show(alert: QueueAlert, businessId: String, tokenId: String, label: String, businessName: String) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) return
+        val what = if (label.startsWith("#")) "Token $label" else "Booking $label"
         val (title, body) = when (alert) {
-            QueueAlert.FIFTEEN_MINUTES -> "About 15 minutes to go" to "Token #$number at $businessName. Time to head over."
-            QueueAlert.FIVE_MINUTES -> "About 5 minutes left" to "Token #$number at $businessName. You're almost up."
-            QueueAlert.NEXT -> "You're next!" to "Token #$number at $businessName. Please be at the shop now."
-            QueueAlert.YOUR_TURN -> "It's your turn!" to "Token #$number — please go to the counter at $businessName."
+            QueueAlert.FIFTEEN_MINUTES -> "About 15 minutes to go" to "$what at $businessName. Time to head over."
+            QueueAlert.FIVE_MINUTES -> "About 5 minutes left" to "$what at $businessName. You're almost up."
+            QueueAlert.NEXT -> "You're next!" to "$what at $businessName. Please be at the shop now."
+            QueueAlert.YOUR_TURN -> "It's your turn!" to "$what — please go to the counter at $businessName."
         }
         val open = PendingIntent.getActivity(
             context,

@@ -116,6 +116,27 @@ fun DashboardScreen(onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () -> 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         LazyColumn(contentPadding = PaddingValues(bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(Space.lg)) {
             item { DashboardHeader(s, vm, onEdit, onSignOut, onDisplay, onPoster) }
+            // Booking requests come first: the barber says yes, or kindly can't. Any day, even when closed.
+            if (s.requests.isNotEmpty()) {
+                item { RequestsHeader(s.requests.size, Modifier.padding(horizontal = Space.screen)) }
+                items(s.requests, key = { "req-" + it.id }) { t ->
+                    val holder = s.upcomingHolders[t.id]
+                    RequestCard(
+                        token = t,
+                        label = holder?.label,
+                        currency = live?.business?.currencyCode ?: "INR",
+                        busy = t.id in s.busy,
+                        onApprove = { vm.approve(t) },
+                        onDecline = { reason -> vm.decline(t, reason) },
+                        onPhone = holder?.customerId?.let { customerId ->
+                            live?.business?.let { biz ->
+                                { com.sabil.qnow.ui.call.CallActivity.callCustomer(context, biz.id, t.id, customerId, biz.name, holder.label.ifBlank { "Customer" }, t.number) }
+                            }
+                        },
+                        modifier = Modifier.padding(horizontal = Space.screen).animateItem(),
+                    )
+                }
+            }
             if (s.loading || live == null) {
                 item { ShimmerList(3, 120.dp, Modifier.padding(horizontal = Space.screen)) }
                 return@LazyColumn
@@ -193,6 +214,9 @@ fun DashboardScreen(onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () -> 
                     token = t,
                     label = s.holders[t.id]?.label,
                     waitMinutes = live.summary.estimates[t.id]?.waitMinutes,
+                    phase = com.sabil.qnow.domain.queue.BookingSlots.phase(t, now, live.business.utcOffsetMinutes),
+                    busy = t.id in s.busy,
+                    onArrived = { vm.bookingArrived(t) },
                     onRemove = { vm.removeWaiting(t) },
                     onPhone = callFor(t),
                     modifier = Modifier.padding(horizontal = Space.screen).animateItem(),
@@ -200,7 +224,7 @@ fun DashboardScreen(onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () -> 
             }
             // Bookings for the coming days. They join the queue by themselves on their day.
             if (s.upcoming.isNotEmpty()) {
-                item { SectionHeader("📅 Coming bookings · ${s.upcoming.size}", Modifier.padding(horizontal = Space.screen)) }
+                item { SectionHeader("🗓️ Coming bookings · ${s.upcoming.size}", Modifier.padding(horizontal = Space.screen)) }
                 items(s.upcoming.take(30), key = { "up-" + it.id }) { t ->
                     UpcomingBookingRow(
                         token = t,
@@ -520,14 +544,28 @@ private fun UpcomingBookingRow(token: QueueToken, label: String?, busy: Boolean,
 }
 
 @Composable
-private fun WaitingRow(token: QueueToken, label: String?, waitMinutes: Int?, onRemove: () -> Unit, onPhone: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+private fun WaitingRow(
+    token: QueueToken,
+    label: String?,
+    waitMinutes: Int?,
+    phase: com.sabil.qnow.domain.queue.BookingSlots.Phase?,
+    busy: Boolean,
+    onArrived: () -> Unit,
+    onRemove: () -> Unit,
+    onPhone: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
     var menu by remember { mutableStateOf(false) }
-    QCard(modifier.fillMaxWidth()) {
+    val late = phase == com.sabil.qnow.domain.queue.BookingSlots.Phase.LATE
+    val orange = Color(0xFFEF6C00)
+    val green = Color(0xFF43A047)
+    QCard(modifier.fillMaxWidth(), color = if (late) orange.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceContainerLow) {
+      Column {
         Row(Modifier.padding(start = Space.lg, top = Space.sm, bottom = Space.sm, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
             if (token.isBooking) {
                 // Booked: a calendar badge and the time, so it's clear without reading.
                 Column(Modifier.width(84.dp), horizontalAlignment = Alignment.Start) {
-                    Text("📅", style = MaterialTheme.typography.titleLarge)
+                    com.sabil.qnow.ui.components.CalendarTile(token.dayKey, width = 34.dp)
                     Text(com.sabil.qnow.domain.model.clockTime(token.bookedFor!!), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 }
             } else {
@@ -542,22 +580,44 @@ private fun WaitingRow(token: QueueToken, label: String?, waitMinutes: Int?, onR
                     }
                     if (token.isBooking) {
                         Spacer(Modifier.width(Space.sm))
-                        Pill("Booked", MaterialTheme.colorScheme.primary)
+                        // Where the booking stands, by colour: blue booked, green due / here, orange late.
+                        when (phase) {
+                            com.sabil.qnow.domain.queue.BookingSlots.Phase.DUE -> Pill("Due now", green, live = true)
+                            com.sabil.qnow.domain.queue.BookingSlots.Phase.HERE -> Pill("Here ✓", green)
+                            com.sabil.qnow.domain.queue.BookingSlots.Phase.LATE -> Pill("Late", orange)
+                            else -> Pill(if (token.arrivedAtMillis != null) "Booked · here" else "Booked", MaterialTheme.colorScheme.primary)
+                        }
                     }
                 }
                 Text(
-                    listOfNotNull(token.serviceName, token.staffName?.let { "wants $it" }, waitMinutes?.let { "in ~${formatMinutes(it)}" }).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (late) "Not here yet. The line goes on; when they come, tap Arrived and they go next."
+                    else listOfNotNull(token.serviceName, token.staffName?.let { "wants $it" }, waitMinutes?.let { "in ~${formatMinutes(it)}" }).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = if (late) orange else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (onPhone != null) IconButton(onClick = onPhone) { Icon(Icons.Rounded.Call, "Phone this customer", tint = QNowTheme.extended.open) }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Options for ${token.label}") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Remove from queue") }, leadingIcon = { Icon(Icons.Rounded.PersonOff, null) }, onClick = { menu = false; onRemove() })
+                    if (token.isBooking && token.arrivedAtMillis == null) {
+                        DropdownMenuItem(text = { Text("Arrived") }, leadingIcon = { Icon(Icons.Rounded.HowToReg, null) }, onClick = { menu = false; onArrived() })
+                    }
+                    DropdownMenuItem(
+                        text = { Text(if (token.isBooking) "Didn't come (no-show)" else "Remove from queue") },
+                        leadingIcon = { Icon(Icons.Rounded.PersonOff, null) }, onClick = { menu = false; onRemove() },
+                    )
                 }
             }
         }
+        // A late booking: one big tap when they walk in, and they go next.
+        if (late) {
+            PrimaryButton(
+                "✋ Arrived", onClick = onArrived, icon = Icons.Rounded.HowToReg, loading = busy,
+                containerColor = orange, contentColor = Color.White,
+                modifier = Modifier.padding(start = Space.md, end = Space.md, bottom = Space.md).fillMaxWidth(),
+            )
+        }
+      }
     }
 }
 

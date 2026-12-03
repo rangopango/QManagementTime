@@ -148,6 +148,30 @@ class DemoBusinessRepository @Inject constructor(
         myBusinessId?.let { id -> business(id)?.let { putBusiness(it.copy(staff = staff.take(20))) } }
         Unit
     }
+
+    override suspend fun saveBookingSettings(on: Boolean, aheadDays: Int, seats: Int?, autoAccept: Boolean) = world.edit {
+        myBusinessId?.let { id -> business(id)?.let { putBusiness(it.copy(bookingOn = on, bookAheadDays = aheadDays, bookingSeats = seats, autoAccept = autoAccept)) } }
+        Unit
+    }
+
+    // Demo gallery: kept in memory for this session only.
+    private val galleryStore = kotlinx.coroutines.flow.MutableStateFlow(emptyList<com.sabil.qnow.domain.model.GalleryPhoto>())
+
+    override suspend fun gallery(businessId: String, limit: Int) = galleryStore.value.take(limit)
+    override fun observeMyGallery(): Flow<List<com.sabil.qnow.domain.model.GalleryPhoto>> = galleryStore
+
+    override suspend fun addGalleryPhoto(uri: android.net.Uri, staff: com.sabil.qnow.domain.model.Staff?, style: String) {
+        val full = compressor.compress(uri)
+        val id = "look-" + UUID.randomUUID().toString()
+        photoStore[id] = full
+        val item = com.sabil.qnow.domain.model.GalleryPhoto(id, compressor.compress(full, 420), staff?.id, staff?.name, style.trim(), System.currentTimeMillis())
+        galleryStore.value = (listOf(item) + galleryStore.value).take(BusinessRepository.GALLERY_MAX)
+    }
+
+    override suspend fun removeGalleryPhoto(photoId: String) {
+        galleryStore.value = galleryStore.value.filterNot { it.id == photoId }
+        photoStore.remove(photoId)
+    }
 }
 
 @Singleton
@@ -175,6 +199,15 @@ class DemoQueueRepository @Inject constructor(private val world: DemoWorld) : Qu
     }
 
     override suspend fun markVisitDone(businessId: String, tokenId: String) = Unit
+    override suspend fun checkIn(businessId: String, tokenId: String) = world.edit {
+        setToken(businessId, tokenId) { it.copy(arrivedAtMillis = System.currentTimeMillis()) }
+    }
+    override suspend fun approveBooking(businessId: String, tokenId: String) = world.edit {
+        setToken(businessId, tokenId) { it.copy(status = TokenStatus.WAITING, confirmedAtMillis = System.currentTimeMillis()) }
+    }
+    override suspend fun declineBooking(businessId: String, tokenId: String, reason: com.sabil.qnow.domain.model.DeclineReason) = world.edit {
+        setToken(businessId, tokenId) { it.copy(status = TokenStatus.DECLINED, declineReason = reason, completedAtMillis = System.currentTimeMillis()) }
+    }
     override fun observeVisitCount(businessId: String): Flow<Int> =
         world.watch { myTokenRefs().count { it.businessId == businessId && token(it.businessId, it.tokenId)?.status == TokenStatus.DONE } }
 

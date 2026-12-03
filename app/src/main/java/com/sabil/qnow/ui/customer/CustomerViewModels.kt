@@ -100,8 +100,12 @@ data class ActiveToken(val ref: MyTokenRef, val token: QueueToken) {
     val expired: Boolean get() = token.status.isActive && token.dayKey < todayKey()
     /** Truly live right now (today, not finished). A booking only from its own day. */
     val live: Boolean get() = token.status.isActive && !expired && (!token.isBooking || token.dayKey <= todayKey())
-    /** A booking for a later day. */
-    val upcoming: Boolean get() = token.isBooking && token.status == com.sabil.qnow.domain.model.TokenStatus.WAITING && token.dayKey > todayKey()
+    /** A confirmed booking for a later day, or a request still waiting for the shop's answer. */
+    val upcoming: Boolean get() = token.isBooking && (
+        (token.status == com.sabil.qnow.domain.model.TokenStatus.WAITING && token.dayKey > todayKey()) ||
+            (token.status == com.sabil.qnow.domain.model.TokenStatus.REQUESTED && token.dayKey >= todayKey() &&
+                !com.sabil.qnow.domain.queue.BookingSlots.requestExpired(token, System.currentTimeMillis(), com.sabil.qnow.data.messaging.BookingReminders.phoneOffset()))
+        )
 }
 
 /** Whole days since 1970 in this phone's time zone (same idea as the shop's day counter). */
@@ -118,6 +122,7 @@ class HomeViewModel @Inject constructor(
     private val tracker: TokenTracker,
     auth: com.sabil.qnow.domain.repository.AuthRepository,
     private val location: LocationRepository,
+    private val reminders: com.sabil.qnow.data.messaging.BookingReminders,
 ) : ViewModel() {
 
     private val here = MutableStateFlow<GeoLocation?>(null)
@@ -142,13 +147,21 @@ class HomeViewModel @Inject constructor(
         .map { list -> list.filterNotNull().sortedBy { it.business.name.lowercase() } }
 
     private val activeToken: Flow<ActiveToken?> = queue.observeMyTokens()
+        // Bookings made on another phone with this account get their reminders here too.
+        .onEach { refs -> reminders.sync(refs) }
         .flatMapLatest { refs ->
-            // Only today's few most recent refs can still be live.
-            val recent = refs.take(5)
+            // Only today's few most recent refs can still be live, plus bookings for today (made earlier).
+            val today = todayKey()
+            val recent = (refs.take(5) + refs.filter { it.bookedFor != null && it.dayKey == today }).distinct()
             combineAll(recent.map { ref -> queue.observeToken(ref.businessId, ref.tokenId).map { t -> t?.let { ActiveToken(ref, it) } } })
         }
-        .map { list -> list.firstOrNull { it != null && it.live } }
-        .onEach { a -> a?.let { tracker.track(it.ref.businessId, it.ref.tokenId) } }
+        // A booking for later today counts once it's near; until then the reminders cover it.
+        .map { list -> list.filterNotNull().filter { it.live }.sortedBy { if (it.token.isBooking) 1 else 0 }.firstOrNull() }
+        .onEach { a ->
+            if (a != null && com.sabil.qnow.domain.queue.BookingSlots.isNear(a.token, System.currentTimeMillis(), com.sabil.qnow.data.messaging.BookingReminders.phoneOffset())) {
+                tracker.track(a.ref.businessId, a.ref.tokenId)
+            }
+        }
         .catch { emit(null) }
 
     /** The 10 closest shops, each with its live queue. */
@@ -337,6 +350,8 @@ data class DetailUiState(
     val visits: Int = 0,
     /** Work photos of the picked barber. */
     val staffPhotos: List<com.sabil.qnow.domain.model.Photo> = emptyList(),
+    /** The shop's gallery ("Our work"), newest first: previews only. */
+    val gallery: List<com.sabil.qnow.domain.model.GalleryPhoto> = emptyList(),
 ) {
     val totalMinutes: Int get() = selectedServices.sumOf { it.durationMinutes }
     val totalPrice: Double get() = selectedServices.sumOf { it.price }
@@ -382,8 +397,20 @@ class BusinessDetailViewModel @Inject constructor(
     private val queue: QueueRepository,
     private val businesses: BusinessRepository,
     users: UserRepository,
+    private val reminders: com.sabil.qnow.data.messaging.BookingReminders,
 ) : ViewModel() {
     val businessId = savedState.toRoute<BusinessRoute>().businessId
+
+    /** "Our work": loaded once when the shop opens (one read per preview). */
+    private val gallery = kotlinx.coroutines.flow.flow {
+        emit(runCatching { businesses.gallery(businessId) }.getOrDefault(emptyList()))
+    }.onStart { emit(emptyList()) }
+
+    private val fullPhotos = HashMap<String, ByteArray>()
+
+    /** The full-size photo behind a gallery preview (one read, then kept while the shop is open). */
+    suspend fun fullPhoto(id: String): ByteArray? = fullPhotos[id]
+        ?: runCatching { businesses.loadPhotos(businessId, listOf(id)).firstOrNull()?.bytes }.getOrNull()?.also { fullPhotos[id] = it }
     private val personId = MutableStateFlow(com.sabil.qnow.domain.model.CustomerProfile.SELF_ID)
     private val people = users.observeProfile().map { it.bookable() }.catch { emit(com.sabil.qnow.domain.model.CustomerProfile(null, null, emptyList()).bookable()) }
 
@@ -419,11 +446,13 @@ class BusinessDetailViewModel @Inject constructor(
         .onStart { emit(emptyList()) }
     private val picksFull = combine(picks, staffPhotos) { p, ph -> Triple(p.first, p.second, ph) }
 
-    private val extras = combine(picksFull, booking, myToken, photos, who) { s, b, m, p, w -> Extras(s.first, s.second, s.third, b, m, p, w.first, w.second) }
+    private val extrasBase = combine(picksFull, booking, myToken, photos, who) { s, b, m, p, w -> Extras(s.first, s.second, s.third, b, m, p, w.first, w.second) }
+    private val extras = combine(extrasBase, gallery) { x, g -> x.copy(gallery = g) }
     private data class Extras(
         val selected: Set<String>, val staffId: String?, val staffPhotos: List<com.sabil.qnow.domain.model.Photo>,
         val booking: Boolean, val myToken: String?, val photos: List<com.sabil.qnow.domain.model.Photo>,
         val people: List<com.sabil.qnow.domain.model.FamilyMember>, val person: com.sabil.qnow.domain.model.FamilyMember,
+        val gallery: List<com.sabil.qnow.domain.model.GalleryPhoto> = emptyList(),
     )
 
     val state: StateFlow<DetailUiState> = combine(
@@ -450,13 +479,21 @@ class BusinessDetailViewModel @Inject constructor(
             staff = live?.business?.staff.orEmpty().firstOrNull { it.id == x.staffId },
             visits = visits,
             staffPhotos = x.staffPhotos,
+            gallery = x.gallery,
         )
     }.state(this, DetailUiState())
 
     /** Tick or untick a service. */
     fun toggleService(s: Service) {
         selected.value = selected.value.let { if (s.id in it) it - s.id else it + s.id }
+        // The booking sheet is open: free times depend on how long the visit takes, so refresh them.
+        _later.value.takeIf { it.open }?.day?.let { pickDay(it) }
     }
+
+    /** Minutes needed for the ticked services (the shop's average if none is ticked). */
+    private fun pickedMinutes(biz: com.sabil.qnow.domain.model.Business): Int =
+        biz.services.filter { it.id in selected.value }.sumOf { it.durationMinutes }.takeIf { it > 0 }?.coerceAtMost(600)
+            ?: biz.averageServiceMinutes
     fun selectPerson(id: String) { personId.value = id }
     /** null = anyone. */
     fun selectStaff(id: String?) { staffPick.value = id }
@@ -482,7 +519,7 @@ class BusinessDetailViewModel @Inject constructor(
 
     fun pickDay(dayKey: Long) {
         val biz = state.value.live?.business ?: return
-        val duration = state.value.bookedService?.durationMinutes ?: biz.averageServiceMinutes
+        val duration = pickedMinutes(biz)
         _later.update { it.copy(day = dayKey, times = null, time = null) }
         viewModelScope.launch {
             val times = runCatching {
@@ -504,7 +541,11 @@ class BusinessDetailViewModel @Inject constructor(
             val p = state.value.person
             val forName = p?.takeIf { it.id != com.sabil.qnow.domain.model.CustomerProfile.SELF_ID }?.let { if (it.isChild) "${it.name} (child)" else it.name }
             runCatching { queue.bookAhead(biz, state.value.bookedService, day, time, forName, state.value.staff) }
-                .onSuccess { closeLater(); _events.send(DetailEvent.Booked(TokenRoute(it.businessId, it.tokenId))) }
+                .onSuccess {
+                    // "⏳ Request sent" (or "✅ confirmed" for shops that accept automatically), and reminders.
+                    reminders.afterBooking(biz.id, it.tokenId, biz.name, day, time, biz.utcOffsetMinutes, requested = !biz.autoAccept)
+                    closeLater(); _events.send(DetailEvent.Booked(TokenRoute(it.businessId, it.tokenId)))
+                }
                 .onFailure { e ->
                     _later.update { it.copy(saving = false) }
                     if (e is com.sabil.qnow.domain.repository.SlotTakenException) pickDay(day)
@@ -546,6 +587,8 @@ data class TokenUiState(
     val reviewed: Boolean = false,
     val cancelling: Boolean = false,
     val nowMillis: Long = System.currentTimeMillis(),
+    /** Calls from the shop about this token that weren't answered (newest first). */
+    val missedCalls: List<com.sabil.qnow.data.call.CallInfo> = emptyList(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -556,9 +599,36 @@ class TokenViewModel @Inject constructor(
     private val queue: QueueRepository,
     private val tracker: TokenTracker,
     private val whatsApp: com.sabil.qnow.data.whatsapp.WhatsAppLinks,
+    private val reminders: com.sabil.qnow.data.messaging.BookingReminders,
+    calls: com.sabil.qnow.data.call.CallRepository,
 ) : ViewModel() {
     val route = savedState.toRoute<TokenRoute>()
+
+    /**
+     * Shop calls about this token nobody answered: still ringing over a minute ago, marked missed,
+     * or ended before anyone picked up. Declined ones are left out (the customer chose that).
+     */
+    private val missedCalls = calls.observeCallsForToken(route.tokenId)
+        .map { list ->
+            val now = System.currentTimeMillis()
+            list.filter { c ->
+                c.answer == null && c.status != com.sabil.qnow.data.call.CallStatus.DECLINED &&
+                    (c.status != com.sabil.qnow.data.call.CallStatus.RINGING || now - c.createdAtMillis > 60_000)
+            }
+        }
+        .catch { emit(emptyList()) }
     private val cancelling = MutableStateFlow(false)
+    val checkingIn = MutableStateFlow(false)
+
+    /** A booked customer at the shop: "I'm here", so they go to the next free chair. */
+    fun checkIn() {
+        if (checkingIn.value) return
+        checkingIn.value = true
+        viewModelScope.launch {
+            runCatching { queue.checkIn(route.businessId, route.tokenId) }
+            checkingIn.value = false
+        }
+    }
 
     /** QNow's WhatsApp number once updates are set up; null hides the WhatsApp card. */
     val whatsAppNumber = MutableStateFlow<String?>(null)
@@ -586,25 +656,32 @@ class TokenViewModel @Inject constructor(
         .map { refs -> refs.firstOrNull { it.businessId == route.businessId && it.tokenId == route.tokenId }?.reviewed ?: false }
         .catch { emit(false) }
 
+    private val flags = combine(reviewed, cancelling, missedCalls) { rev, cancel, missed -> Triple(rev, cancel, missed) }
+
     val state: StateFlow<TokenUiState> = combine(
         queue.observeToken(route.businessId, route.tokenId),
         observeLive(route.businessId),
-        reviewed,
-        cancelling,
+        flags,
         clock(15_000),
-    ) { token, live, rev, cancel, now ->
+    ) { token, live, f, now ->
         TokenUiState(
             loading = false,
             token = token,
             live = live,
             estimate = token?.let { live?.summary?.estimates?.get(it.id) },
-            reviewed = rev,
-            cancelling = cancel,
+            reviewed = f.first,
+            cancelling = f.second,
             nowMillis = now,
+            missedCalls = f.third,
         )
     }
         // Keep following the token in the background (alerts, live notification) while it's active.
-        .onEach { s -> if (s.token?.isLiveToday() == true) tracker.track(route.businessId, route.tokenId) }
+        // A booking only from about an hour and a half before its time (the reminders cover the rest).
+        .onEach { s ->
+            val t = s.token ?: return@onEach
+            val offset = s.live?.business?.utcOffsetMinutes ?: com.sabil.qnow.data.messaging.BookingReminders.phoneOffset()
+            if (t.isLiveToday() && com.sabil.qnow.domain.queue.BookingSlots.isNear(t, s.nowMillis, offset)) tracker.track(route.businessId, route.tokenId)
+        }
         // Backup for the loyalty stamp, in case the background tracker wasn't running when the visit ended.
         .onEach { s ->
             if (s.token?.status == com.sabil.qnow.domain.model.TokenStatus.DONE && !stamped) {
@@ -618,6 +695,7 @@ class TokenViewModel @Inject constructor(
         cancelling.value = true
         viewModelScope.launch {
             runCatching { queue.cancelToken(route.businessId, route.tokenId) }
+                .onSuccess { reminders.cancel(route.businessId, route.tokenId) }
             cancelling.value = false
         }
     }

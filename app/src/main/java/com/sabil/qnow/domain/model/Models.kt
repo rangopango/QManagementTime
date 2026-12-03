@@ -113,6 +113,14 @@ data class Business(
     val loyaltyReward: String = "",
     /** UPI id customers can pay to from their own UPI app. */
     val upiId: String? = null,
+    /** Customers may book a time ahead (the shop can switch this off). */
+    val bookingOn: Boolean = true,
+    /** Booking requests are confirmed straight away instead of waiting for the shop's yes. */
+    val autoAccept: Boolean = false,
+    /** How many days ahead customers can book, today included (up to a year). */
+    val bookAheadDays: Int = 60,
+    /** How many chairs take bookings at the same time; null = about half (walk-ins keep the rest). */
+    val bookingSeats: Int? = null,
 ) {
     val rating: Double get() = if (ratingCount == 0L) 0.0 else ratingSum.toDouble() / ratingCount
     val averageServiceMinutes: Int
@@ -135,15 +143,29 @@ data class BusinessPrivate(
 )
 
 enum class TokenStatus {
+    /** A booking the customer asked for; the shop hasn't said yes yet. It holds the time meanwhile. */
+    REQUESTED,
     WAITING,
     SERVING,
     /** Called but not at the counter yet; skipped as a no-show when the grace period ends. */
     GRACE,
     DONE,
     NO_SHOW,
-    CANCELLED;
+    CANCELLED,
+    /** The shop couldn't take a booking request (said kindly, with a [DeclineReason]). */
+    DECLINED;
 
     val isActive: Boolean get() = this == WAITING || this == SERVING || this == GRACE
+
+    /** Keeps a booking time taken: asked for, confirmed, or being served. */
+    val holdsSlot: Boolean get() = this == REQUESTED || isActive
+}
+
+/** Why a shop couldn't take a booking request. Each is told to the customer gently. */
+enum class DeclineReason(val emoji: String, val shopLabel: String, val customerText: String) {
+    BUSY("⏰", "Already booked then", "That time is already taken. Please pick another time."),
+    CLOSED("🚪", "Closed that day", "The shop is closed then. Please pick another day."),
+    AWAY("🙏", "Can't make it", "The barber can't make it then. Please pick another time."),
 }
 
 /** BOOKING = booked ahead for a set time (no number; shown as "📅 10:30"). */
@@ -176,11 +198,29 @@ data class QueueToken(
     val paidBy: PaidBy? = null,
     /** Booked ahead: the time on [dayKey], in minutes after the shop's midnight. Null = queue token. */
     val bookedFor: Int? = null,
+    /** A booked customer said "I'm here" (or the shop marked them arrived). */
+    val arrivedAtMillis: Long? = null,
+    /** Which bookable chair ("seat") a booking holds. */
+    val seat: Int? = null,
+    /** When the shop approved a booking request. */
+    val confirmedAtMillis: Long? = null,
+    /** Why the shop couldn't take a booking request. */
+    val declineReason: DeclineReason? = null,
 ) {
     val isBooking: Boolean get() = bookedFor != null
+    /** Waiting for the shop to say yes. */
+    val isRequest: Boolean get() = status == TokenStatus.REQUESTED
 
-    /** "#12" for a queue token, "📅 10:30 AM" for a booking. */
-    val label: String get() = bookedFor?.let { "📅 ${clockTime(it)}" } ?: "#$number"
+    /**
+     * "#12" for a queue token, "🗓️ 10:30 AM" for a booking. (Not 📅: that emoji's picture always
+     * says "July 17", which misleads people who go by the picture.)
+     */
+    val label: String get() = bookedFor?.let { "$BOOKING_MARK ${clockTime(it)}" } ?: "#$number"
+
+    companion object {
+        /** The spiral-calendar emoji: a calendar with no date printed on it. */
+        const val BOOKING_MARK = "🗓️"
+    }
 }
 
 /** Minutes after midnight as a clock time, e.g. 630 → "10:30 AM". */
@@ -206,9 +246,9 @@ fun QueueToken.isLiveToday(now: Long = System.currentTimeMillis()): Boolean =
         // A booking for a later day isn't live yet: no tracking or alerts until its day.
         (bookedFor == null || dayKey <= localDayKey(now))
 
-/** A booking for today or a later day that hasn't been cancelled or used. */
+/** A booking for today or a later day that hasn't been cancelled or used (asked for or confirmed). */
 fun QueueToken.isUpcomingBooking(now: Long = System.currentTimeMillis()): Boolean =
-    bookedFor != null && status == TokenStatus.WAITING && dayKey >= localDayKey(now)
+    bookedFor != null && (status == TokenStatus.WAITING || status == TokenStatus.REQUESTED) && dayKey >= localDayKey(now)
 
 /** A customer's pointer to a token they hold. Only that customer can read it. */
 data class MyTokenRef(
@@ -312,6 +352,20 @@ fun kmBetween(a: GeoLocation, b: GeoLocation): Double {
 
 /** A shop photo stored as compressed JPEG bytes in Firestore (no paid file storage). */
 class Photo(val id: String, val bytes: ByteArray)
+
+/**
+ * A photo in the shop's gallery ("Our work"): a small preview kept in the gallery document, the
+ * full photo in businesses/{id}/photos/{same id}, and the barber who did the look.
+ */
+class GalleryPhoto(
+    val id: String,
+    val thumb: ByteArray,
+    val staffId: String?,
+    val staffName: String?,
+    /** Short name of the look, e.g. "Skin fade". May be blank. */
+    val style: String,
+    val createdAtMillis: Long,
+)
 
 data class AppUser(
     val uid: String,

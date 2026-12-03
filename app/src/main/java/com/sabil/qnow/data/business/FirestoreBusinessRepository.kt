@@ -17,6 +17,7 @@ import com.sabil.qnow.data.firebase.business
 import com.sabil.qnow.data.firebase.observe
 import com.sabil.qnow.data.firebase.toBusiness
 import com.sabil.qnow.data.firebase.toBusinessPrivate
+import com.sabil.qnow.data.firebase.toGalleryPhoto
 import com.sabil.qnow.data.firebase.toMap
 import com.sabil.qnow.domain.model.Business
 import com.sabil.qnow.domain.model.BusinessPrivate
@@ -38,6 +39,8 @@ import javax.inject.Singleton
 
 /** Firestore reads are the free tier's main limit, so shops show at most this many photos. */
 private const val MAX_PHOTOS = 6
+/** Gallery previews: sharp in a 3-across grid, still small (about 20–40 KB). */
+private const val GALLERY_THUMB_SIDE = 420
 
 @Singleton
 class FirestoreBusinessRepository @Inject constructor(
@@ -174,6 +177,53 @@ class FirestoreBusinessRepository @Inject constructor(
 
     override suspend fun saveUpi(upiId: String) {
         db.business(uid()).update("upiId", upiId.trim().take(60).ifBlank { null }).await()
+    }
+
+    override suspend fun saveBookingSettings(on: Boolean, aheadDays: Int, seats: Int?, autoAccept: Boolean) {
+        db.business(uid()).update(mapOf(
+            "bookingOn" to on,
+            "bookAheadDays" to aheadDays.coerceIn(1, com.sabil.qnow.domain.queue.BookingSlots.MAX_DAYS),
+            "bookingSeats" to seats?.coerceIn(1, 50),
+            "autoAccept" to autoAccept,
+        )).await()
+    }
+
+    // ---- Gallery. Each photo: a small preview + who did it in gallery/{id}, the full photo in photos/{id}.
+
+    private fun galleryOf(businessId: String) = db.business(businessId).collection(Paths.GALLERY)
+
+    override suspend fun gallery(businessId: String, limit: Int): List<com.sabil.qnow.domain.model.GalleryPhoto> =
+        galleryOf(businessId).orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .limit(limit.toLong()).get().await().documents.mapNotNull { it.toGalleryPhoto() }
+
+    override fun observeMyGallery(): Flow<List<com.sabil.qnow.domain.model.GalleryPhoto>> =
+        galleryOf(uid()).orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .limit(BusinessRepository.GALLERY_MAX.toLong()).observe()
+            .map { snap -> snap.documents.mapNotNull { it.toGalleryPhoto() } }
+
+    override suspend fun addGalleryPhoto(uri: android.net.Uri, staff: com.sabil.qnow.domain.model.Staff?, style: String) {
+        val ref = db.business(uid())
+        val id = "look-" + UUID.randomUUID().toString()
+        val full = compressor.compress(uri)
+        val thumb = compressor.compress(full, GALLERY_THUMB_SIDE)
+        // Full photo first, so the preview never points at a photo that isn't there.
+        ref.collection(Paths.PHOTOS).document(id).set(mapOf(
+            "data" to Blob.fromBytes(full),
+            "createdAt" to FieldValue.serverTimestamp(),
+        )).await()
+        galleryOf(ref.id).document(id).set(mapOf(
+            "thumb" to Blob.fromBytes(thumb),
+            "staffId" to staff?.id,
+            "staffName" to staff?.name?.take(40),
+            "style" to style.trim().take(40),
+            "createdAt" to FieldValue.serverTimestamp(),
+        )).await()
+    }
+
+    override suspend fun removeGalleryPhoto(photoId: String) {
+        val ref = db.business(uid())
+        galleryOf(ref.id).document(photoId).delete().await()
+        ref.collection(Paths.PHOTOS).document(photoId).delete().await()
     }
 
     /** Each barber has at most 3 work photos (every photo is a read for each customer who looks). */

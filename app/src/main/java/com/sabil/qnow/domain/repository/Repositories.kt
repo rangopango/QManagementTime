@@ -98,6 +98,24 @@ interface BusinessRepository {
     suspend fun saveLoyalty(every: Int, reward: String)
     /** The shop's UPI id (e.g. name@okaxis) so customers can pay from their UPI app. Blank = off. */
     suspend fun saveUpi(upiId: String)
+    /**
+     * Booking ahead: on/off, how many days ahead (1–366), how many chairs take bookings
+     * (null = about half), and whether requests are confirmed without the shop's yes.
+     */
+    suspend fun saveBookingSettings(on: Boolean, aheadDays: Int, seats: Int?, autoAccept: Boolean)
+
+    // ---- Gallery ("Our work"): photos of looks the shop's barbers have done.
+    /** The shop's gallery, newest first (small previews only; one read per photo). */
+    suspend fun gallery(businessId: String, limit: Int = GALLERY_MAX): List<com.sabil.qnow.domain.model.GalleryPhoto>
+    /** The signed-in shop's own gallery, live. */
+    fun observeMyGallery(): Flow<List<com.sabil.qnow.domain.model.GalleryPhoto>>
+    suspend fun addGalleryPhoto(uri: Uri, staff: com.sabil.qnow.domain.model.Staff?, style: String)
+    suspend fun removeGalleryPhoto(photoId: String)
+
+    companion object {
+        /** Every photo is a read for each customer who opens the gallery, so keep it modest. */
+        const val GALLERY_MAX = 30
+    }
 }
 
 class AlreadyInQueueException : IllegalStateException("You already have a token here")
@@ -123,6 +141,12 @@ interface QueueRepository {
     /** Who holds each token from [fromDayKey] on (shop owner only). */
     fun observeHoldersFrom(businessId: String, fromDayKey: Long): Flow<Map<String, TokenHolder>>
     suspend fun cancelToken(businessId: String, tokenId: String)
+    /** A booked customer is at the shop ("I'm here"), set by the customer or the shop. */
+    suspend fun checkIn(businessId: String, tokenId: String)
+    /** The shop says yes to a booking request. */
+    suspend fun approveBooking(businessId: String, tokenId: String)
+    /** The shop can't take a booking request; the customer is told kindly why. */
+    suspend fun declineBooking(businessId: String, tokenId: String, reason: com.sabil.qnow.domain.model.DeclineReason)
     /** Marks a finished visit on the customer's own record (for the loyalty card). */
     suspend fun markVisitDone(businessId: String, tokenId: String)
     /** How many finished visits this customer has had at a shop. */

@@ -14,6 +14,10 @@ import kotlin.math.max
  *  2. the next queue token by number.
  * If only bookings are left, the chair waits for the booking's time. So walk-ins see honest
  * waits that include bookings coming up, and a booked customer goes next at their time.
+ *
+ * A booked customer who is more than [BookingSlots.LATE_MINUTES] late and hasn't said "I'm here"
+ * is left out: the line moves on without them, and nobody's wait counts a person who isn't there.
+ * Once they arrive they go next.
  */
 object WaitEstimator {
 
@@ -37,8 +41,9 @@ object WaitEstimator {
         val waiting = tokens.filter { it.status == TokenStatus.WAITING }
         val nowMinute = BookingSlots.minuteOfDay(nowMillis, utcOffsetMinutes)
         val normal = waiting.filter { !it.isBooking }.sortedBy { it.number }
-        // Minutes from now until each booking's time (0 if it's already due).
-        val booked = waiting.filter { it.isBooking }.sortedBy { it.bookedFor }
+        // Minutes from now until each booking's time (0 if it's already due). Late no-shows are left out.
+        val booked = waiting.filter { it.isBooking && BookingSlots.phase(it, nowMillis, utcOffsetMinutes) != BookingSlots.Phase.LATE }
+            .sortedBy { it.bookedFor }
             .map { it to (it.bookedFor!! - nowMinute).coerceAtLeast(0).toDouble() }
 
         val freeAt = DoubleArray(max(1, activeChairs))
@@ -83,22 +88,29 @@ object WaitEstimator {
     }
 
     /**
-     * Who the barber should call next, in order: bookings whose time has come, then queue
-     * tokens by number. Bookings that aren't due yet are left out (they're not here yet).
+     * Who the barber should call next, in order: bookings whose time has come (on time, or late
+     * but here now), then queue tokens by number. Bookings not due yet, and late ones who
+     * haven't arrived, are left out.
      */
     fun callOrder(tokens: List<QueueToken>, nowMillis: Long, utcOffsetMinutes: Int): List<QueueToken> {
-        val nowMinute = BookingSlots.minuteOfDay(nowMillis, utcOffsetMinutes)
         val waiting = tokens.filter { it.status == TokenStatus.WAITING }
-        val due = waiting.filter { it.isBooking && it.bookedFor!! <= nowMinute }.sortedBy { it.bookedFor }
+        val due = waiting.filter {
+            it.isBooking && BookingSlots.phase(it, nowMillis, utcOffsetMinutes).let { p -> p == BookingSlots.Phase.DUE || p == BookingSlots.Phase.HERE }
+        }.sortedBy { it.bookedFor }
         val normal = waiting.filter { !it.isBooking }.sortedBy { it.number }
         return due + normal
     }
 
-    /** Everyone waiting, in the order they'll be served (bookings later today at the end). */
-    fun displayOrder(tokens: List<QueueToken>, nowMillis: Long, utcOffsetMinutes: Int): List<QueueToken> {
-        val called = callOrder(tokens, nowMillis, utcOffsetMinutes)
-        val later = tokens.filter { it.status == TokenStatus.WAITING && it !in called }.sortedBy { it.bookedFor }
-        return called + later
+    /**
+     * Everyone waiting, in the order they'll really be served: numbers and today's bookings
+     * mixed by when each one gets a chair (so #7 can see the 📅 4:30 ahead of them), then late
+     * bookings who aren't here yet.
+     */
+    fun displayOrder(tokens: List<QueueToken>, summary: QueueSummary): List<QueueToken> {
+        val waiting = tokens.filter { it.status == TokenStatus.WAITING }
+        val placed = waiting.filter { it.id in summary.estimates }.sortedBy { summary.estimates.getValue(it.id).position }
+        val late = waiting.filter { it.id !in summary.estimates }.sortedBy { it.bookedFor ?: 0 }
+        return placed + late
     }
 
     private fun remainingMinutes(token: QueueToken, nowMillis: Long): Double {

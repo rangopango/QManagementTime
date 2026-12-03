@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Timer
@@ -58,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -160,16 +162,20 @@ fun BusinessDetailScreen(
             if (later.open) {
                 BookLaterSheet(
                     shopName = live.business.name,
-                    picked = state.selectedServices.takeIf { it.isNotEmpty() }?.joinToString(" + ") { it.name },
+                    services = state.services,
+                    selectedIds = state.selectedServices.map { it.id }.toSet(),
+                    currency = live.business.currencyCode,
+                    onToggleService = vm::toggleService,
                     state = later,
                     onDay = vm::pickDay,
                     onTime = vm::pickTime,
                     onBook = vm::bookLater,
                     onDismiss = vm::closeLater,
+                    autoAccept = live.business.autoAccept,
                 )
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 110.dp))
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 180.dp))
     }
 }
 
@@ -185,7 +191,22 @@ private fun RoundIcon(onClick: () -> Unit, content: @Composable () -> Unit) {
 @Composable
 private fun DetailContent(live: LiveBusiness, state: DetailUiState, vm: BusinessDetailViewModel) {
     val biz = live.business
-    LazyColumn(contentPadding = PaddingValues(bottom = 140.dp)) {
+    // The big photo viewer: which list it shows and where it starts.
+    var viewer by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Pair<List<com.sabil.qnow.domain.model.GalleryPhoto>, Int>?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    viewer?.let { (list, start) ->
+        GalleryViewer(
+            photos = list, start = start, loadFull = vm::fullPhoto,
+            staff = biz.staff,
+            onBookWith = { st ->
+                vm.selectStaff(st.id)
+                viewer = null
+                android.widget.Toast.makeText(context, "✂️ ${st.name} ✓", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { viewer = null },
+        )
+    }
+    LazyColumn(contentPadding = PaddingValues(bottom = 210.dp)) {
         item { PhotoHeader(state.photos.map { it.bytes }) }
         item {
             Column(Modifier.padding(horizontal = Space.screen, vertical = Space.lg)) {
@@ -214,6 +235,10 @@ private fun DetailContent(live: LiveBusiness, state: DetailUiState, vm: Business
         item { LiveQueueCard(live, Modifier.padding(horizontal = Space.screen), myTokenId = state.myToken) }
         if (biz.loyaltyEvery > 0) {
             item { LoyaltyCard(state.visits, biz.loyaltyEvery, biz.loyaltyReward.ifBlank { "a free visit" }, Modifier.padding(start = Space.screen, end = Space.screen, top = Space.md)) }
+        }
+        // "Our work": the barbers' best looks. Tap one to see it big and book that barber.
+        if (state.gallery.isNotEmpty()) {
+            item { OurWork(state.gallery, onOpen = { list, i -> viewer = list to i }, modifier = Modifier.padding(top = Space.xl)) }
         }
         item {
             SectionHeader("Services & rates", Modifier.padding(start = Space.screen, end = Space.screen, top = Space.xl, bottom = Space.sm))
@@ -251,17 +276,22 @@ private fun DetailContent(live: LiveBusiness, state: DetailUiState, vm: Business
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                         FilterChip(selected = state.staff == null, onClick = { vm.selectStaff(null) }, label = { Text("Anyone") }, shape = CircleShape)
                         biz.staff.forEach { st ->
+                            val hasPhotos = st.photoIds.isNotEmpty() || state.gallery.any { it.staffId == st.id }
                             FilterChip(
                                 selected = state.staff?.id == st.id, onClick = { vm.selectStaff(st.id) },
-                                label = { Text(if (st.photoIds.isNotEmpty()) "${st.name} 📷" else st.name) }, shape = CircleShape,
+                                label = { Text(if (hasPhotos) "${st.name} 📷" else st.name) }, shape = CircleShape,
                             )
                         }
                     }
-                    if (state.staffPhotos.isNotEmpty()) {
+                    val theirLooks = state.gallery.filter { it.staffId != null && it.staffId == state.staff?.id }
+                    if (state.staffPhotos.isNotEmpty() || theirLooks.isNotEmpty()) {
                         Spacer(Modifier.height(Space.sm))
                         Text("${state.staff?.name}'s work", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(Space.xs))
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                            theirLooks.forEachIndexed { i, p ->
+                                LookTile(p, showBarber = false, onClick = { viewer = theirLooks to i }, modifier = Modifier.size(120.dp))
+                            }
                             state.staffPhotos.forEach { p -> com.sabil.qnow.ui.business.PhotoThumb(p.bytes, Modifier.size(120.dp)) }
                         }
                     }
@@ -354,19 +384,22 @@ fun LiveQueueCard(live: LiveBusiness, modifier: Modifier = Modifier, highlight: 
                         Metric(Icons.Rounded.People, "${live.summary.waitingCount}", "waiting", Modifier.weight(1f))
                         Metric(Icons.Rounded.Timer, "Now", "it's your turn", Modifier.weight(1f))
                     }
-                    // Joined and waiting: show their own place and wait.
+                    // Joined and waiting: show their own place and wait, and the clock time of their turn.
                     myEstimate != null -> {
                         Metric(Icons.Rounded.People, "${myEstimate.peopleAhead}", "people ahead of you", Modifier.weight(1f))
-                        Metric(Icons.Rounded.Timer, formatMinutes(myEstimate.waitMinutes), "until your turn (approx.)", Modifier.weight(1f))
+                        Metric(Icons.Rounded.Timer, formatMinutes(myEstimate.waitMinutes), "your turn ≈ ${com.sabil.qnow.ui.components.clockAfter(myEstimate.waitMinutes)}", Modifier.weight(1f))
                     }
                     else -> {
                         Metric(Icons.Rounded.People, "${live.summary.waitingCount}", "waiting", Modifier.weight(1f))
-                        Metric(Icons.Rounded.Timer, formatMinutes(live.summary.newcomerWaitMinutes), "wait if you join", Modifier.weight(1f))
+                        Metric(Icons.Rounded.Timer, formatMinutes(live.summary.newcomerWaitMinutes), "join now: turn ≈ ${com.sabil.qnow.ui.components.clockAfter(live.summary.newcomerWaitMinutes)}", Modifier.weight(1f))
                     }
                 }
             }
             val serving = live.tokens.filter { it.status == TokenStatus.SERVING || it.status == TokenStatus.GRACE }
-            val waiting = com.sabil.qnow.domain.queue.WaitEstimator.displayOrder(live.tokens, System.currentTimeMillis(), live.business.utcOffsetMinutes)
+            // The real serving order: numbers and today's 📅 bookings mixed by when each gets a chair.
+            // Late bookings who aren't here yet aren't in the line, so they aren't shown.
+            val waiting = com.sabil.qnow.domain.queue.WaitEstimator.displayOrder(live.tokens, live.summary)
+                .filter { it.id in live.summary.estimates }
             if (serving.isNotEmpty()) {
                 Spacer(Modifier.height(Space.lg))
                 Text("Now serving", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -377,6 +410,16 @@ fun LiveQueueCard(live: LiveBusiness, modifier: Modifier = Modifier, highlight: 
             }
             Spacer(Modifier.height(Space.lg))
             Text("Up next", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (waiting.any { it.isBooking }) {
+                // The same calendar icon the booked chips use, then what it means.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.CalendarMonth, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        " = booked for that time. Counted in everyone's wait.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             Spacer(Modifier.height(Space.sm))
             if (waiting.isEmpty()) {
                 Text("Nobody waiting — you'd be first!", style = MaterialTheme.typography.bodyMedium)
@@ -480,35 +523,52 @@ private fun BookBar(
         shadowElevation = 16.dp,
         shape = MaterialTheme.shapes.extraLarge.copy(bottomStart = androidx.compose.foundation.shape.CornerSize(0), bottomEnd = androidx.compose.foundation.shape.CornerSize(0)),
     ) {
-        Row(Modifier.navigationBarsPadding().padding(Space.lg), verticalAlignment = Alignment.CenterVertically) {
+      Column(Modifier.navigationBarsPadding().padding(Space.lg)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Estimated wait", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(formatMinutes(live.summary.newcomerWaitMinutes), style = MaterialTheme.typography.headlineSmall)
                 if (needsService && myToken == null) Text("Tick the services you want", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 picked?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
             }
-            // Book for later: a big calendar button, works even when the shop is closed right now.
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(end = Space.sm)) {
-                androidx.compose.material3.FilledTonalIconButton(
-                    onClick = onLater, enabled = !needsService,
-                    modifier = Modifier.size(56.dp),
-                ) { Icon(Icons.Rounded.CalendarMonth, "Book for later", Modifier.size(30.dp)) }
-                Text("Later", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
             when {
                 myToken != null -> PrimaryButton("View my token", onClick = { onMyToken(myToken) }, containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onSecondary)
+                // "Get token now": a ticket picture and "now", so it reads apart from "Book for later" below.
                 else -> PrimaryButton(
                     text = when (live.business.status) {
-                        BusinessStatus.OPEN -> if (needsService) "Pick a service" else "Book token"
-                        BusinessStatus.ON_BREAK -> if (needsService) "Pick a service" else "Book (on a break)"
+                        BusinessStatus.OPEN -> if (needsService) "Pick a service" else "Get token now"
+                        BusinessStatus.ON_BREAK -> if (needsService) "Pick a service" else "Get token · on a break"
                         BusinessStatus.CLOSED -> "Closed now"
                     },
                     onClick = onBook,
+                    icon = if (open && !needsService) Icons.Rounded.ConfirmationNumber else null,
                     enabled = open && !needsService,
                     loading = booking,
                 )
             }
         }
+        // "Book for later", said in words and with a calendar, so everyone sees they can pick a day
+        // and time. Works even when the shop is closed right now; the sheet asks for a service first.
+        if (live.business.bookingOn) {
+            Spacer(Modifier.height(Space.sm))
+            Surface(
+                onClick = onLater,
+                shape = MaterialTheme.shapes.large,
+                color = Color(0xFFE8F5E9),
+                border = BorderStroke(1.5.dp, Color(0xFF43A047)),
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+            ) {
+                Row(Modifier.padding(horizontal = Space.lg), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    Box(Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF43A047)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.CalendarMonth, null, Modifier.size(20.dp), tint = Color.White)
+                    }
+                    Spacer(Modifier.width(Space.md))
+                    Text("Book for later", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color(0xFF1B5E20))
+                    Text("  ·  pick a day & time", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF2E7D32), maxLines = 1)
+                }
+            }
+        }
+      }
     }
 }
 

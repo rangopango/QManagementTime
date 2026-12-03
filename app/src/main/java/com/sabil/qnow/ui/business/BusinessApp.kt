@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -46,6 +47,9 @@ fun BusinessApp(onSignOut: () -> Unit, vm: MyBusinessViewModel = hiltViewModel()
         // Registration finishes by writing the business doc, which flips this to Registered.
         MyBusinessState.NotRegistered -> BusinessFormScreen(onClose = null, onSaved = {})
         is MyBusinessState.Registered -> {
+            // Booking requests that arrive while QNow is closed still ring (a quiet check every ~15 min).
+            val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+            androidx.compose.runtime.LaunchedEffect(Unit) { com.sabil.qnow.data.messaging.ShopRequestAlerts.start(appContext) }
             val nav = rememberNavController()
             NavHost(nav, startDestination = DashboardRoute) {
                 composable<DashboardRoute> {
@@ -74,6 +78,7 @@ private enum class SellerTab(val label: String, val icon: ImageVector) {
     SUMMARY("Summary", Icons.Rounded.BarChart),
     OFFERS("Offers", Icons.Rounded.Campaign),
     STAFF("Staff", Icons.Rounded.Group),
+    GALLERY("Gallery", Icons.Rounded.PhotoLibrary),
     PROFILE("Profile", Icons.Rounded.AccountCircle),
 }
 
@@ -90,8 +95,10 @@ private fun SellerHome(onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () 
                     NavigationBarItem(
                         selected = tab == i,
                         onClick = { tab = i },
-                        icon = { Icon(t.icon, null) },
-                        label = { Text(t.label) },
+                        icon = { Icon(t.icon, t.label) },
+                        label = { Text(t.label, maxLines = 1) },
+                        // Six tabs: on a narrow phone show only the open tab's name, so nothing gets squashed.
+                        alwaysShowLabel = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 480,
                     )
                 }
             }
@@ -103,6 +110,7 @@ private fun SellerHome(onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () 
                 SellerTab.SUMMARY -> SummaryScreen()
                 SellerTab.OFFERS -> OffersScreen()
                 SellerTab.STAFF -> StaffScreen()
+                SellerTab.GALLERY -> GalleryScreen()
                 SellerTab.PROFILE -> SellerProfileScreen(onEdit = onEdit, onPoster = onPoster, onDisplay = onDisplay)
             }
         }
