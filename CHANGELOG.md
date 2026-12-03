@@ -2,6 +2,24 @@
 
 All notable changes to this project. Newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## [QNow 2.5.0] — 2026-12-04
+
+One tap and done: built for barbers who don't read.
+
+### Added
+- Done = tap your own face (shops with 2+ barbers): finished and counted for that barber in one tap
+- Summary: each barber's customers and money; busy-hours graph (red = rush, green = quiet)
+- One-tap walk-in token (✎ for name and service if wanted)
+- Offer card on the Queue page; offer idea cards send in one tap; offers show on the shop's page (no notifications)
+- "Same as last time?" one-tap rebook on the customer's home screen
+- "New booking request" said out loud on the shop's phone
+- Offers can run from 1 to 30 days
+
+### Changed
+- Team tab: barbers and their work photos together (was Staff + Gallery)
+- Visible ✗ and ✋ on waiting customers instead of a hidden menu; one-tap ✗ for booking requests
+- Gallery photos save in one tap
+
 ## [QNow 2.4.0] — 2026-12-04
 
 ### Changed

@@ -46,6 +46,10 @@ data class SummaryState(
     val range: StatsRange = StatsRange.WEEK,
     /** Newest first; [days].first() is today. */
     val days: List<DayStats> = emptyList(),
+    /** Each barber's customers and money over the chosen range (by who tapped Done). */
+    val staffRange: List<com.sabil.qnow.domain.queue.StaffStats> = emptyList(),
+    /** How many customers came in each hour of the day (0–23), over the chosen range: the rush graph. */
+    val byHour: List<Int> = List(24) { 0 },
 ) {
     val today: DayStats? get() = days.firstOrNull()
     val rangeEarnings: Double get() = days.sumOf { it.earnings }
@@ -77,7 +81,23 @@ class SummaryViewModel @Inject constructor(
 
     val state: StateFlow<SummaryState> = combine(business, tokens) { b, (r, list) ->
         val today = DayKey.of(System.currentTimeMillis(), b.utcOffsetMinutes)
-        SummaryState(loading = false, business = b, range = r, days = ShopStats.days(r.fromDay(today), today, list, b))
+        val inRange = list.filter { it.dayKey in r.fromDay(today)..today }
+        val done = inRange.filter { it.status == com.sabil.qnow.domain.model.TokenStatus.DONE }
+        val staffRange = done.filter { it.staffName != null }.groupBy { it.staffName!! }
+            .map { (name, l) -> com.sabil.qnow.domain.queue.StaffStats(name, l.size, l.sumOf { ShopStats.earned(it, b) }) }
+            .sortedByDescending { it.served }
+        val offsetMs = b.utcOffsetMinutes * 60_000L
+        val hours = IntArray(24)
+        inRange.filter { it.status != com.sabil.qnow.domain.model.TokenStatus.CANCELLED && it.status != com.sabil.qnow.domain.model.TokenStatus.DECLINED }
+            .forEach { t ->
+                // A booking counts at its booked hour; a token at the hour it was taken.
+                val h = t.bookedFor?.let { it / 60 } ?: (Math.floorMod(t.createdAtMillis + offsetMs, 86_400_000L) / 3_600_000L).toInt()
+                hours[h.coerceIn(0, 23)]++
+            }
+        SummaryState(
+            loading = false, business = b, range = r, days = ShopStats.days(r.fromDay(today), today, list, b),
+            staffRange = staffRange, byHour = hours.toList(),
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SummaryState())
 
     fun setRange(r: StatsRange) { range.value = r }

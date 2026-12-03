@@ -54,6 +54,7 @@ class NewBookingAlerts @Inject constructor(
     private val calls: CallRepository,
     private val businesses: BusinessRepository,
     private val queue: QueueRepository,
+    private val announcer: com.sabil.qnow.data.local.Announcer,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
@@ -98,6 +99,8 @@ class NewBookingAlerts @Inject constructor(
                         // A booking request rings too: the shop has to say yes.
                         if ((t.status == TokenStatus.WAITING && t.source != TokenSource.WALK_IN) || t.status == TokenStatus.REQUESTED) {
                             ShopRequestAlerts.markTold(context, t.id)
+                            // Said out loud too, for barbers who can't read the notification.
+                            if (t.status == TokenStatus.REQUESTED) announcer.sayBookingRequest()
                             // Who booked arrives a moment after the token; wait briefly for the name.
                             scope.launch {
                                 repeat(6) { if (latestHolders[t.id] == null) delay(500) }

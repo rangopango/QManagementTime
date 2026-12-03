@@ -5,6 +5,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -23,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.foundation.clickable
@@ -58,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.Surface
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -113,6 +117,73 @@ private fun hourLabel(h: Int): String {
 
 // ---------------------------------------------------------------- Summary & earnings
 
+/** One barber: a big initial, ✂️ how many, 💵 how much (today), and the longer range under it. */
+@Composable
+private fun BarberStatCard(name: String, served: Int, money: String, rangeLine: String?, modifier: Modifier = Modifier) {
+    QCard(modifier.fillMaxWidth()) {
+        Row(Modifier.padding(Space.lg), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(52.dp).clip(CircleShape).background(QNowTheme.extended.open), contentAlignment = Alignment.Center) {
+                Text(name.take(1).uppercase(), style = MaterialTheme.typography.headlineSmall, color = Color.White)
+            }
+            Spacer(Modifier.width(Space.md))
+            Column(Modifier.weight(1f)) {
+                Text(name, style = MaterialTheme.typography.titleMedium)
+                if (rangeLine != null) Text(rangeLine, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text("✂️ $served", style = MaterialTheme.typography.titleLarge)
+                Text("💵 $money", style = MaterialTheme.typography.titleMedium, color = QNowTheme.extended.open)
+            }
+        }
+    }
+}
+
+/**
+ * The rush graph: one bar per hour of the day, height = how many customers came then, colour from
+ * green (quiet) to red (rush). Big hour numbers under it. No reading needed.
+ */
+@Composable
+private fun RushGraph(byHour: List<Int>, rangeLabel: String, modifier: Modifier = Modifier) {
+    val first = byHour.indexOfFirst { it > 0 }.takeIf { it >= 0 } ?: 9
+    val last = byHour.indexOfLast { it > 0 }.takeIf { it >= 0 } ?: 21
+    val from = minOf(first, 9).coerceAtLeast(0)
+    val to = maxOf(last, 20).coerceAtMost(23)
+    val max = byHour.maxOrNull()?.coerceAtLeast(1) ?: 1
+    QCard(modifier.fillMaxWidth()) {
+        Column(Modifier.padding(Space.lg)) {
+            Text("🕒 Busy hours · $rangeLabel", style = MaterialTheme.typography.titleMedium)
+            Text("Tall red = rush · short green = quiet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(Space.md))
+            Row(Modifier.fillMaxWidth().height(140.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                for (h in from..to) {
+                    val v = byHour[h]
+                    val f = v.toFloat() / max
+                    val colour = androidx.compose.ui.graphics.lerp(Color(0xFF43A047), Color(0xFFE53935), f)
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight(f.coerceAtLeast(0.03f))
+                            .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)).background(colour),
+                    )
+                }
+            }
+            Spacer(Modifier.height(Space.xs))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                for (h in from..to) {
+                    Text(
+                        if (h % 3 == 0) "${if (h % 12 == 0) 12 else h % 12}" else "",
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            val busiest = byHour.withIndex().maxByOrNull { it.value }?.takeIf { it.value > 0 }
+            if (busiest != null) {
+                Spacer(Modifier.height(Space.sm))
+                Text("🔥 Busiest: ${hourLabel(busiest.index)}", style = MaterialTheme.typography.titleSmall)
+            }
+        }
+    }
+}
+
 @Composable
 fun SummaryScreen(vm: SummaryViewModel = hiltViewModel()) {
     val s by vm.state.collectAsStateWithLifecycle()
@@ -146,17 +217,16 @@ fun SummaryScreen(vm: SummaryViewModel = hiltViewModel()) {
                 )
             }
         }
+        // Each barber's own day: his face, how many he cut, the money he made. Readable without words.
         if (today.byStaff.isNotEmpty()) {
-            item { SectionHeader("By staff today", Modifier.padding(horizontal = Space.screen)) }
+            item { SectionHeader("✂️ Each barber · today", Modifier.padding(horizontal = Space.screen)) }
             items(today.byStaff, key = { "staff-" + it.name }) { st ->
-                QCard(Modifier.padding(horizontal = Space.screen).fillMaxWidth()) {
-                    Row(Modifier.padding(Space.lg), verticalAlignment = Alignment.CenterVertically) {
-                        Text(st.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        Text("${st.served} served · ${formatPrice(st.earnings, currency)}", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
+                val range = s.staffRange.firstOrNull { it.name == st.name }
+                BarberStatCard(st.name, st.served, formatPrice(st.earnings, currency), range?.let { "${s.range.label}: ✂️ ${it.served} · 💵 ${formatPrice(it.earnings, currency)}" }, Modifier.padding(horizontal = Space.screen))
             }
         }
+        // When the shop is busy, hour by hour: tall red bars = rush, short green bars = quiet.
+        item { RushGraph(s.byHour, s.range.label, Modifier.padding(horizontal = Space.screen)) }
         item {
             Column(Modifier.padding(horizontal = Space.screen)) {
                 SectionHeader("History")
@@ -214,7 +284,7 @@ fun PhotoThumb(bytes: ByteArray?, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun StaffScreen(vm: StaffViewModel = hiltViewModel()) {
+fun StaffScreen(header: Boolean = true, vm: StaffViewModel = hiltViewModel()) {
     val s by vm.state.collectAsStateWithLifecycle()
     val photos by vm.photos.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -224,7 +294,8 @@ fun StaffScreen(vm: StaffViewModel = hiltViewModel()) {
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         LazyColumn(contentPadding = PaddingValues(bottom = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-            item { SellerHeader("Staff", "Your barbers. Customers can pick who they want.") }
+            if (header) item { SellerHeader("Staff", "Your barbers. Customers can pick who they want.") }
+            else item { Spacer(Modifier.height(Space.sm)) }
             item {
                 Row(Modifier.padding(horizontal = Space.screen), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
@@ -441,9 +512,61 @@ private fun OfferCard(p: Promo, onEdit: () -> Unit, onPause: () -> Unit, onDelet
     }
 }
 
+/**
+ * On the barber's Queue page: a nudge to run an offer (customers see it on the home screen and on
+ * the shop's page; no notifications are sent). Shows the current offer when there is one.
+ */
+@Composable
+fun OfferNudge(modifier: Modifier = Modifier, vm: OffersViewModel = hiltViewModel()) {
+    val s by vm.state.collectAsStateWithLifecycle()
+    var creating by remember { mutableStateOf(false) }
+    val now = System.currentTimeMillis()
+    val current = s.offers.firstOrNull { it.endsAtMillis == null || it.endsAtMillis > now }
+    Surface(
+        onClick = { creating = true },
+        shape = MaterialTheme.shapes.large,
+        color = Color(0xFFFFF3E0),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFFB74D)),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(Space.lg), verticalAlignment = Alignment.CenterVertically) {
+            Text("🏷️", style = MaterialTheme.typography.headlineMedium)
+            Spacer(Modifier.width(Space.md))
+            Column(Modifier.weight(1f)) {
+                if (current == null) {
+                    Text("Bring in more customers", style = MaterialTheme.typography.titleMedium, color = Color(0xFF5D4037))
+                    Text("Give an offer, like \"20% off haircuts\". Customers see it in QNow.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF5D4037))
+                } else {
+                    Text("Your offer: ${current.title}", style = MaterialTheme.typography.titleMedium, color = Color(0xFF5D4037), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        if (current.active) "Live: customers can see it · ${current.views} views" else "Waiting for QNow to check it",
+                        style = MaterialTheme.typography.bodySmall, color = Color(0xFF5D4037),
+                    )
+                }
+            }
+            Spacer(Modifier.width(Space.sm))
+            Pill(if (current == null) "+ Offer" else "+ New", QNowTheme.extended.open)
+        }
+    }
+    if (creating) {
+        OfferSheet(
+            existing = null, saving = s.saving,
+            onDismiss = { creating = false },
+            onSave = { title, sub, audience, days -> vm.save(null, title, sub, audience, days) { creating = false } },
+        )
+    }
+}
+
+/** Ready-made offer ideas: one tap fills the title. Any offer the shop likes is fine. */
+private val OFFER_IDEAS = listOf(
+    "20% off haircuts", "Free beard trim with any haircut", "₹50 off for students",
+    "Kids haircut ₹99 on Sundays", "Happy hours 2–5 PM: 15% off", "Bring a friend: both get 10% off",
+    "Free head massage today", "Facial + cleanup combo ₹499",
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun OfferSheet(existing: Promo?, saving: Boolean, onDismiss: () -> Unit, onSave: (String, String, AdAudience, Int) -> Unit) {
+internal fun OfferSheet(existing: Promo?, saving: Boolean, onDismiss: () -> Unit, onSave: (String, String, AdAudience, Int) -> Unit) {
     var title by remember { mutableStateOf(existing?.title.orEmpty()) }
     var subtitle by remember { mutableStateOf(existing?.subtitle.orEmpty()) }
     var audience by remember { mutableStateOf(existing?.audience ?: AdAudience.ALL) }
@@ -454,10 +577,28 @@ private fun OfferSheet(existing: Promo?, saving: Boolean, onDismiss: () -> Unit,
             if (existing != null) {
                 Text("Saving sends it to QNow to check again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.height(Space.lg))
+            Spacer(Modifier.height(Space.md))
+            // Clues: tap an idea to start from it, then change it however you like.
+            // One tap on an idea sends it (for the days picked below, 7 by default). Or write your own.
+            Text("💡 Tap one to send it", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(Space.xs))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                OFFER_IDEAS.forEach { idea ->
+                    Surface(
+                        onClick = { if (!saving) onSave(idea, "", AdAudience.ALL, days) },
+                        shape = MaterialTheme.shapes.medium, color = Color(0xFFFFF3E0),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFFB74D)),
+                    ) {
+                        Text("🏷️ $idea", style = MaterialTheme.typography.titleSmall, color = Color(0xFF5D4037), modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp))
+                    }
+                }
+            }
+            Spacer(Modifier.height(Space.sm))
+            Text("✍️ Or write your own:", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(Space.md))
             OutlinedTextField(
                 value = title, onValueChange = { title = it.take(60) },
-                label = { Text("Title") }, placeholder = { Text("20% off haircuts") },
+                label = { Text("Your offer") }, placeholder = { Text("20% off haircuts") },
                 singleLine = true, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(Space.sm))
@@ -475,8 +616,24 @@ private fun OfferSheet(existing: Promo?, saving: Boolean, onDismiss: () -> Unit,
             Spacer(Modifier.height(Space.md))
             Text("Run for", style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(Space.xs))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                listOf(3, 7, 14, 30).forEach { d -> FilterChip(days == d, onClick = { days = d }, label = { Text("$d days") }, shape = CircleShape) }
+            // Quick picks, or any number of days with − / + (1 to 30, the longest an offer may run).
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                listOf(1, 3, 7, 14, 30).forEach { d ->
+                    FilterChip(days == d, onClick = { days = d }, label = { Text(if (d == 1) "1 day" else "$d days") }, shape = CircleShape)
+                }
+            }
+            Spacer(Modifier.height(Space.xs))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.FilledTonalIconButton(onClick = { days = (days - 1).coerceAtLeast(1) }, enabled = days > 1) {
+                    Icon(Icons.Rounded.Remove, "One day less")
+                }
+                Text(
+                    if (days == 1) "1 day" else "$days days",
+                    style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = Space.lg),
+                )
+                androidx.compose.material3.FilledTonalIconButton(onClick = { days = (days + 1).coerceAtMost(30) }, enabled = days < 30) {
+                    Icon(Icons.Rounded.Add, "One day more")
+                }
             }
             Spacer(Modifier.height(Space.xl))
             PrimaryButton(

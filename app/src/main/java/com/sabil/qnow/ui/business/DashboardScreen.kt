@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EventSeat
 import androidx.compose.material.icons.rounded.HowToReg
 import androidx.compose.material.icons.rounded.MoreVert
@@ -137,6 +138,8 @@ fun DashboardScreen(onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () -> 
                     }
                 }
                 item { ChairsTile(live.business.activeChairs, vm::setActiveChairs, Modifier.padding(horizontal = Space.screen)) }
+                // Encourage an offer (or show the current one). One tap opens the offer form with ideas.
+                item { OfferNudge(Modifier.padding(horizontal = Space.screen)) }
             }
             item { SectionHeader("In the chair", Modifier.padding(horizontal = Space.screen)) }
             if (s.inChair.isEmpty()) {
@@ -157,7 +160,8 @@ fun DashboardScreen(onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () -> 
                     now = now,
                     busy = t.id in s.busy,
                     nextLabel = s.callable.firstOrNull()?.label,
-                    onDone = { paid -> vm.doneAndNext(t, paid) },
+                    staff = live.business.staff,
+                    onDone = { paid, who -> vm.doneAndNext(t, paid, who) },
                     onNoShow = { vm.noShow(t) },
                     onArrived = { vm.arrived(t) },
                     onSkip = { vm.noShowNow(t) },
@@ -217,15 +221,26 @@ fun DashboardScreen(onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () -> 
         }
 
         if (live != null) {
-            PrimaryButton(
-                "Add walk-in",
-                onClick = { walkIn = true },
-                icon = Icons.Rounded.PersonAdd,
-                height = 60.dp,
-                containerColor = MaterialTheme.colorScheme.secondary,
-                contentColor = MaterialTheme.colorScheme.onSecondary,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(Space.screen).fillMaxWidth(),
-            )
+            // ONE tap = the next token for someone standing in the shop (no typing). The small ✎
+            // next to it opens the old form, for anyone who wants to add a name or a service.
+            Row(
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(Space.screen).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PrimaryButton(
+                    "➕ Walk-in token",
+                    onClick = { vm.addWalkIn(live.business.services.firstOrNull(), "Walk-in") },
+                    icon = Icons.Rounded.PersonAdd,
+                    loading = "walk-in" in s.busy,
+                    height = 64.dp,
+                    containerColor = MaterialTheme.colorScheme.secondary,
+                    contentColor = MaterialTheme.colorScheme.onSecondary,
+                    modifier = Modifier.weight(1f),
+                )
+                androidx.compose.material3.FilledTonalIconButton(onClick = { walkIn = true }, modifier = Modifier.size(64.dp)) {
+                    Icon(Icons.Rounded.Edit, "Walk-in with name and service")
+                }
+            }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
     }
@@ -399,6 +414,31 @@ private fun NotOpenPanel(status: BusinessStatus, onOpen: () -> Unit, modifier: M
 }
 
 
+/** One barber's big green "done" button: his initial in a circle and his name. One tap = done by him. */
+@Composable
+private fun BarberDoneButton(st: com.sabil.qnow.domain.model.Staff, wanted: Boolean, busy: Boolean, onClick: () -> Unit) {
+    val green = Color(0xFF43A047)
+    androidx.compose.material3.Surface(
+        onClick = onClick, enabled = !busy,
+        shape = MaterialTheme.shapes.medium,
+        color = green, contentColor = Color.White,
+        border = if (wanted) androidx.compose.foundation.BorderStroke(3.dp, Color(0xFF1B5E20)) else null,
+        modifier = Modifier.height(72.dp),
+    ) {
+        Row(Modifier.padding(horizontal = Space.md), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
+                Text(st.name.take(1).uppercase(), style = MaterialTheme.typography.headlineSmall, color = Color.White)
+            }
+            Spacer(Modifier.width(Space.sm))
+            Column {
+                Text("✓ ${st.name}", style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1)
+                if (wanted) Text("asked for", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ServingCard(
     token: QueueToken,
@@ -406,7 +446,8 @@ private fun ServingCard(
     now: Long,
     busy: Boolean,
     nextLabel: String?,
-    onDone: (com.sabil.qnow.domain.model.PaidBy) -> Unit,
+    staff: List<com.sabil.qnow.domain.model.Staff>,
+    onDone: (com.sabil.qnow.domain.model.PaidBy, com.sabil.qnow.domain.model.Staff?) -> Unit,
     onNoShow: () -> Unit,
     onArrived: () -> Unit,
     onSkip: () -> Unit,
@@ -466,10 +507,25 @@ private fun ServingCard(
                     }
                 }
                 Spacer(Modifier.height(Space.sm))
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                if (staff.size >= 2) {
+                    // Two or more barbers: ONE tap on your own face = done, and it counts for you.
+                    Text("✓ Done: tap who cut", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(Space.xs))
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm),
+                    ) {
+                        // The barber the customer asked for comes first.
+                        staff.sortedByDescending { it.id == token.staffId }.forEach { st ->
+                            BarberDoneButton(st, wanted = st.id == token.staffId, busy = busy) { onDone(paid, st) }
+                        }
+                        OutlinedButton(onClick = onNoShow, enabled = !busy, modifier = Modifier.height(72.dp), shape = MaterialTheme.shapes.medium) {
+                            Icon(Icons.Rounded.PersonOff, "No-show")
+                        }
+                    }
+                } else Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     PrimaryButton(
                         if (nextLabel != null) "Done · Next $nextLabel" else "Mark done",
-                        onClick = { onDone(paid) },
+                        onClick = { onDone(paid, staff.singleOrNull()) },
                         icon = Icons.Rounded.Check,
                         loading = busy,
                         height = 64.dp,
@@ -579,17 +635,24 @@ private fun WaitingRow(
                 )
             }
             if (onPhone != null) IconButton(onClick = onPhone) { Icon(Icons.Rounded.Call, "Phone this customer", tint = QNowTheme.extended.open) }
-            Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Options for ${token.label}") }
-                DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    if (token.isBooking && token.arrivedAtMillis == null) {
-                        DropdownMenuItem(text = { Text("Arrived") }, leadingIcon = { Icon(Icons.Rounded.HowToReg, null) }, onClick = { menu = false; onArrived() })
-                    }
-                    DropdownMenuItem(
-                        text = { Text(if (token.isBooking) "Didn't come (no-show)" else "Remove from queue") },
-                        leadingIcon = { Icon(Icons.Rounded.PersonOff, null) }, onClick = { menu = false; onRemove() },
-                    )
-                }
+            // Everything visible, no hidden menu: ✋ arrived (bookings) and a red ✗ to take them off the line.
+            if (token.isBooking && token.arrivedAtMillis == null && !late) {
+                IconButton(onClick = onArrived) { Icon(Icons.Rounded.HowToReg, "Arrived", tint = green) }
+            }
+            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.Close, "Remove ${token.label}", tint = Color(0xFFE53935)) }
+            if (menu) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { menu = false },
+                    icon = { Icon(Icons.Rounded.PersonOff, null, tint = Color(0xFFE53935)) },
+                    title = { Text("${token.label} ✗ ?") },
+                    confirmButton = {
+                        androidx.compose.material3.Button(
+                            onClick = { menu = false; onRemove() },
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFFE53935)),
+                        ) { Text("✗ Remove") }
+                    },
+                    dismissButton = { androidx.compose.material3.TextButton(onClick = { menu = false }) { Text("Keep") } },
+                )
             }
         }
         // A late booking: one big tap when they walk in, and they go next.

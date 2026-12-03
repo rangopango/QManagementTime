@@ -231,9 +231,9 @@ class DemoQueueRepository @Inject constructor(private val world: DemoWorld) : Qu
         issue(business.id, service, TokenSource.WALK_IN, TokenHolder("", null, label.trim().ifBlank { "Walk-in" }), staff).number
     }
 
-    override suspend fun complete(businessId: String, tokenId: String, next: QueueToken?, paidBy: com.sabil.qnow.domain.model.PaidBy?) = world.edit {
+    override suspend fun complete(businessId: String, tokenId: String, next: QueueToken?, paidBy: com.sabil.qnow.domain.model.PaidBy?, doneBy: com.sabil.qnow.domain.model.Staff?) = world.edit {
         val now = System.currentTimeMillis()
-        setToken(businessId, tokenId) { it.copy(status = TokenStatus.DONE, completedAtMillis = now, paidBy = paidBy) }
+        setToken(businessId, tokenId) { it.copy(status = TokenStatus.DONE, completedAtMillis = now, paidBy = paidBy, staffId = doneBy?.id ?: it.staffId, staffName = doneBy?.name ?: it.staffName) }
         if (next != null) setToken(businessId, next.id) { it.copy(status = TokenStatus.SERVING, calledAtMillis = now, graceEndsAtMillis = null) }
     }
 

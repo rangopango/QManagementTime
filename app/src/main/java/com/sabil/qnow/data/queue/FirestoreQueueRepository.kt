@@ -262,13 +262,15 @@ class FirestoreQueueRepository @Inject constructor(
             issued.number
         }.await()
 
-    override suspend fun complete(businessId: String, tokenId: String, next: QueueToken?, paidBy: com.sabil.qnow.domain.model.PaidBy?) {
+    override suspend fun complete(businessId: String, tokenId: String, next: QueueToken?, paidBy: com.sabil.qnow.domain.model.PaidBy?, doneBy: Staff?) {
         db.runBatch { b ->
-            b.update(tokens(businessId).document(tokenId), mapOf(
-                "status" to TokenStatus.DONE.name,
-                "completedAt" to FieldValue.serverTimestamp(),
-                "paidBy" to paidBy?.name,
-            ))
+            b.update(tokens(businessId).document(tokenId), buildMap<String, Any?> {
+                put("status", TokenStatus.DONE.name)
+                put("completedAt", FieldValue.serverTimestamp())
+                put("paidBy", paidBy?.name)
+                // The barber who actually did it (each barber's own count and money in Summary).
+                if (doneBy != null) { put("staffId", doneBy.id); put("staffName", doneBy.name) }
+            })
             if (next != null) b.update(tokens(businessId).document(next.id), serving())
         }.await()
     }

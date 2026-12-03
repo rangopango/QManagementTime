@@ -84,6 +84,43 @@ import com.sabil.qnow.ui.theme.QNowTheme
 import com.sabil.qnow.ui.theme.Space
 import kotlinx.coroutines.delay
 
+/** "🔁 Same as last time?": the service, the barber and the shop, and one big green button. */
+@Composable
+private fun RebookCard(lv: LastVisit, busy: Boolean, error: String?, onRebook: () -> Unit, onShop: () -> Unit) {
+    val green = Color(0xFF43A047)
+    val open = lv.business.status != com.sabil.qnow.domain.model.BusinessStatus.CLOSED
+    Surface(
+        onClick = onShop,
+        shape = MaterialTheme.shapes.large, color = Color(0xFFE8F5E9),
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, green),
+        modifier = Modifier.padding(horizontal = Space.screen).fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(Space.lg)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("🔁", style = MaterialTheme.typography.headlineMedium)
+                Spacer(Modifier.width(Space.md))
+                Column(Modifier.weight(1f)) {
+                    Text("Same as last time?", style = MaterialTheme.typography.titleMedium, color = Color(0xFF1B5E20))
+                    Text(
+                        listOfNotNull(lv.token.serviceName, lv.token.staffName?.let { "with $it" }, lv.business.name.removePrefix("[Bot] ")).joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium, color = Color(0xFF2E7D32), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.height(Space.md))
+            com.sabil.qnow.ui.components.PrimaryButton(
+                if (open) "🎟️ Get token now" else "Closed now",
+                onClick = onRebook, enabled = open, loading = busy, height = 60.dp,
+                containerColor = green, contentColor = Color.White, modifier = Modifier.fillMaxWidth(),
+            )
+            if (error != null) {
+                Spacer(Modifier.height(Space.xs))
+                Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+}
+
 @Composable
 fun HomeScreen(
     onFind: () -> Unit,
@@ -94,6 +131,7 @@ fun HomeScreen(
     vm: HomeViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val last by vm.lastVisit.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     val permission = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
@@ -115,6 +153,16 @@ fun HomeScreen(
                 state.activeToken?.let { active ->
                     ActiveTokenCard(active, onClick = { onToken(active.ref.businessId, active.ref.tokenId) })
                 }
+            }
+        }
+
+        // One tap: "Same as last time?" the same service with the same barber, as a token now.
+        val lv = last
+        if (state.activeToken == null && lv != null) {
+            item {
+                val busy by vm.rebooking.collectAsStateWithLifecycle()
+                val error by vm.rebookError.collectAsStateWithLifecycle()
+                RebookCard(lv, busy, error, onRebook = { vm.rebook(onToken) }, onShop = { onBusiness(lv.business.id) })
             }
         }
 

@@ -5,7 +5,7 @@
 <h3>Live queue management for barbers, salons and parlours.<br/>Built to grow into car washes, clinics and any business with a line.</h3>
 
 <p>
-  <a href="https://github.com/rangopango/QManagementTime/raw/main/downloads/QNow-2.4.0.apk"><img src="https://img.shields.io/badge/Download-QNow%202.4.0-5B3DF5?style=for-the-badge&logo=android&logoColor=white" alt="Download QNow 2.4.0" /></a>
+  <a href="https://github.com/rangopango/QManagementTime/raw/main/downloads/QNow-2.5.0.apk"><img src="https://img.shields.io/badge/Download-QNow%202.5.0-5B3DF5?style=for-the-badge&logo=android&logoColor=white" alt="Download QNow 2.5.0" /></a>
 </p>
 
 <p>
@@ -15,7 +15,7 @@
 <p><b>⭐ Like QNow? Tap the Star button at the top of this page. It helps more shops find it.</b></p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-2.4.0-5B3DF5" alt="Version 2.4.0" />
+  <img src="https://img.shields.io/badge/version-2.5.0-5B3DF5" alt="Version 2.5.0" />
   <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
@@ -182,7 +182,22 @@ firebase/            Firestore security rules and indexes
 The newest version is always first. Tap a version to see what changed and download it. Every older version stays here, so you can always go back.
 
 <details open>
-<summary><b>QNow 2.4.0</b> · latest · December 2026</summary>
+<summary><b>QNow 2.5.0</b> · latest · December 2026</summary>
+
+<br/>
+
+- **One tap and done** for barbers: tap your face to finish a customer, one-tap walk-in, visible ✗ and ✋
+- **Each barber's own count and money**, plus a busy-hours graph
+- **Offers**: one-tap idea cards, shown on the shop's page, 1–30 days
+- **Same as last time?** one-tap rebook for customers
+- **Team tab**: barbers and their work together
+
+**[⬇ Download QNow 2.5.0](https://github.com/rangopango/QManagementTime/raw/main/downloads/QNow-2.5.0.apk)** · Android 8.0+ · SHA-256 `BD96BA840A8F0DE6C148960F629493325F13CC0660A660041DFF9FDC18C78959`
+
+</details>
+
+<details>
+<summary><b>QNow 2.4.0</b> · December 2026</summary>
 
 <br/>
 

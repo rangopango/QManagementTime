@@ -269,6 +269,30 @@ private fun DetailContent(live: LiveBusiness, state: DetailUiState, vm: Business
                 biz.publicPhone?.let { InfoLine(Icons.Rounded.Phone, it) }
             }
         }
+        // The shop's offer, big and friendly near the top (no notification is ever sent for it).
+        state.offers.forEach { p ->
+            item(key = "offer-" + p.id) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = Color(0xFFFFF3E0),
+                    border = BorderStroke(1.5.dp, Color(0xFFFFB74D)),
+                    modifier = Modifier.padding(start = Space.screen, end = Space.screen, bottom = Space.md).fillMaxWidth(),
+                ) {
+                    Row(Modifier.padding(Space.lg), verticalAlignment = Alignment.CenterVertically) {
+                        Text("🏷️", style = MaterialTheme.typography.headlineMedium)
+                        Spacer(Modifier.width(Space.md))
+                        Column(Modifier.weight(1f)) {
+                            Text(p.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF5D4037))
+                            if (p.subtitle.isNotBlank()) Text(p.subtitle, style = MaterialTheme.typography.bodyMedium, color = Color(0xFF5D4037))
+                            p.endsAtMillis?.let { end ->
+                                val left = ((end - System.currentTimeMillis()) / 86_400_000L).toInt()
+                                Text(if (left <= 0) "Ends today" else "Ends in $left day${if (left == 1) "" else "s"}", style = MaterialTheme.typography.labelMedium, color = Color(0xFFE65100))
+                            }
+                        }
+                    }
+                }
+            }
+        }
         // Already booked here? Show it right at the top of the shop's page too.
         if (state.myBookings.isNotEmpty()) {
             item { MyBookingsHere(state.myBookings, onOpenToken, Modifier.padding(start = Space.screen, end = Space.screen, bottom = Space.md)) }

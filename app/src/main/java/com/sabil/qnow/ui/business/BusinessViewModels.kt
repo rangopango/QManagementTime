@@ -357,10 +357,10 @@ class DashboardViewModel @Inject constructor(
     private fun biz() = state.value.live?.business
 
     /** Done with this customer, and the next one in line takes the chair. */
-    fun doneAndNext(token: QueueToken, paidBy: com.sabil.qnow.domain.model.PaidBy = com.sabil.qnow.domain.model.PaidBy.CASH) = run(token.id) {
+    fun doneAndNext(token: QueueToken, paidBy: com.sabil.qnow.domain.model.PaidBy = com.sabil.qnow.domain.model.PaidBy.CASH, doneBy: com.sabil.qnow.domain.model.Staff? = null) = run(token.id) {
         val b = biz() ?: return@run
         val next = if (b.status == BusinessStatus.OPEN || b.status == BusinessStatus.ON_BREAK) state.value.callable.firstOrNull() else null
-        queue.complete(b.id, token.id, next, paidBy)
+        queue.complete(b.id, token.id, next, paidBy, doneBy)
     }
 
     fun callNext() = run("call-next") {

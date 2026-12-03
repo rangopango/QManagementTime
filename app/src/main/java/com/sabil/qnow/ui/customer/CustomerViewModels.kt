@@ -96,6 +96,9 @@ data class HomeUiState(
 
 data class NearbyShop(val live: LiveBusiness, val distanceKm: Double, val sponsored: Boolean = false)
 
+/** The customer's last finished visit and that shop, for one-tap rebook. */
+data class LastVisit(val business: com.sabil.qnow.domain.model.Business, val token: QueueToken)
+
 data class ActiveToken(val ref: MyTokenRef, val token: QueueToken) {
     /** Still waiting/called, but from an earlier day: the shop closed without serving it. */
     val expired: Boolean get() = token.status.isActive && token.dayKey < todayKey()
@@ -209,6 +212,46 @@ class HomeViewModel @Inject constructor(
         )
     }
         .state(this, HomeUiState())
+
+    // ---- One-tap rebook: "Same as last time?" from the customer's last finished visit.
+    private val queueRepo = queue
+
+    /** The last finished visit (not a booking) and its shop, for the "Same as last time?" card. */
+    val lastVisit: StateFlow<LastVisit?> = queue.observeMyTokens()
+        .flatMapLatest { refs ->
+            val recent = refs.filter { it.bookedFor == null }.take(8)
+            combineAll(recent.map { r -> queue.observeToken(r.businessId, r.tokenId).catch { emit(null) } })
+        }
+        .map { tokens -> tokens.filterNotNull().filter { it.status == com.sabil.qnow.domain.model.TokenStatus.DONE }.maxByOrNull { it.completedAtMillis ?: it.createdAtMillis } }
+        .distinctUntilChangedBy { it?.id }
+        .flatMapLatest { t -> if (t == null) flowOf(null) else businesses.observeBusiness(t.businessId).map { b -> b?.let { LastVisit(it, t) } } }
+        .catch { emit(null) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val rebooking = MutableStateFlow(false)
+    val rebookError = MutableStateFlow<String?>(null)
+
+    /** One tap: the same service(s) with the same barber, as a token for now. */
+    fun rebook(onBooked: (String, String) -> Unit) {
+        val lv = lastVisit.value ?: return
+        if (rebooking.value) return
+        rebooking.value = true
+        viewModelScope.launch {
+            val t = lv.token
+            val service = Service(t.serviceId ?: "visit", t.serviceName ?: "Visit", t.price ?: 0.0, t.durationMinutes)
+            val barber = lv.business.staff.firstOrNull { it.id == t.staffId }
+            runCatching { queueRepo.bookToken(lv.business, service, null, barber) }
+                .onSuccess { onBooked(it.businessId, it.tokenId) }
+                .onFailure { e ->
+                    rebookError.value = when (e) {
+                        is AlreadyInQueueException -> "You already have a token there."
+                        is BusinessNotOpenException -> "${lv.business.name.removePrefix("[Bot] ")} isn't taking tokens right now."
+                        else -> "Couldn't get a token right now. Check your connection."
+                    }
+                }
+            rebooking.value = false
+        }
+    }
 
     private val seen = mutableSetOf<String>()
 
@@ -355,6 +398,8 @@ data class DetailUiState(
     val gallery: List<com.sabil.qnow.domain.model.GalleryPhoto> = emptyList(),
     /** This customer's bookings at this shop (asked for or confirmed), soonest first. */
     val myBookings: List<QueueToken> = emptyList(),
+    /** The shop's own live offers ("20% off haircuts"). Shown on its page; never sent as notifications. */
+    val offers: List<com.sabil.qnow.domain.model.Promo> = emptyList(),
 ) {
     val totalMinutes: Int get() = selectedServices.sumOf { it.durationMinutes }
     val totalPrice: Double get() = selectedServices.sumOf { it.price }
@@ -401,8 +446,22 @@ class BusinessDetailViewModel @Inject constructor(
     private val businesses: BusinessRepository,
     users: UserRepository,
     private val reminders: com.sabil.qnow.data.messaging.BookingReminders,
+    promos: PromoRepository,
 ) : ViewModel() {
     val businessId = savedState.toRoute<BusinessRoute>().businessId
+
+    /** This shop's live offers. */
+    private val shopOffers = promos.observePromos()
+        .map { list ->
+            val now = System.currentTimeMillis()
+            // On the shop's own page everyone sees its live offers (targeting is only for the home banners).
+            list.filter { p ->
+                p.targetBusinessId == businessId && p.active &&
+                    (p.startsAtMillis ?: 0) <= now && (p.endsAtMillis ?: Long.MAX_VALUE) > now
+            }
+        }
+        .catch { emit(emptyList()) }
+        .onStart { emit(emptyList()) }
 
     /** "Our work": loaded once when the shop opens (one read per preview). */
     private val gallery = kotlinx.coroutines.flow.flow {
@@ -461,13 +520,14 @@ class BusinessDetailViewModel @Inject constructor(
     private val picksFull = combine(picks, staffPhotos) { p, ph -> Triple(p.first, p.second, ph) }
 
     private val extrasBase = combine(picksFull, booking, myToken, photos, who) { s, b, m, p, w -> Extras(s.first, s.second, s.third, b, m, p, w.first, w.second) }
-    private val extras = combine(extrasBase, gallery, myBookings) { x, g, b -> x.copy(gallery = g, myBookings = b) }
+    private val extras = combine(extrasBase, gallery, myBookings, shopOffers) { x, g, b, o -> x.copy(gallery = g, myBookings = b, offers = o) }
     private data class Extras(
         val selected: Set<String>, val staffId: String?, val staffPhotos: List<com.sabil.qnow.domain.model.Photo>,
         val booking: Boolean, val myToken: String?, val photos: List<com.sabil.qnow.domain.model.Photo>,
         val people: List<com.sabil.qnow.domain.model.FamilyMember>, val person: com.sabil.qnow.domain.model.FamilyMember,
         val gallery: List<com.sabil.qnow.domain.model.GalleryPhoto> = emptyList(),
         val myBookings: List<QueueToken> = emptyList(),
+        val offers: List<com.sabil.qnow.domain.model.Promo> = emptyList(),
     )
 
     val state: StateFlow<DetailUiState> = combine(
@@ -496,6 +556,7 @@ class BusinessDetailViewModel @Inject constructor(
             staffPhotos = x.staffPhotos,
             gallery = x.gallery,
             myBookings = x.myBookings,
+            offers = x.offers,
         )
     }.state(this, DetailUiState())
 

@@ -34,7 +34,10 @@ class Announcer @Inject constructor(
         if (tts != null) return
         tts = TextToSpeech(context) { status ->
             ready = status == TextToSpeech.SUCCESS
-            if (ready) { pending.toList().forEach(::speakNow); pending.clear() }
+            if (ready) {
+                pending.toList().forEach(::speakNow); pending.clear()
+                pendingSpeech.toList().forEach { it() }; pendingSpeech.clear()
+            }
         }
     }
 
@@ -70,6 +73,33 @@ class Announcer @Inject constructor(
         engine.speak(say, TextToSpeech.QUEUE_ADD, null, "call-$number-a")
         engine.speak(say, TextToSpeech.QUEUE_ADD, null, "call-$number-b")
     }
+
+    /**
+     * "New booking request" said out loud on the shop's device, so a barber who can't read knows to
+     * open the Bookings tab (the one with the red ❗).
+     */
+    fun sayBookingRequest() {
+        if (!enabled()) return
+        ensure()
+        val (locale, text) = when (language) {
+            AppLanguage.HI -> Locale("hi", "IN") to "नई बुकिंग आई है। बुकिंग देखिए।"
+            AppLanguage.BN -> Locale("bn", "IN") to "নতুন বুকিং এসেছে। বুকিং দেখুন।"
+            AppLanguage.AS -> Locale("as", "IN") to "নতুন বুকিং আহিছে। বুকিং চাওক।"
+            else -> Locale("en", "IN") to "New booking request. Please check bookings."
+        }
+        val speak = {
+            val engine = tts
+            if (engine != null) {
+                val ok = engine.setLanguage(locale)
+                val usable = ok != TextToSpeech.LANG_MISSING_DATA && ok != TextToSpeech.LANG_NOT_SUPPORTED
+                if (!usable) engine.setLanguage(Locale.ENGLISH)
+                engine.speak(if (usable) text else "New booking request. Please check bookings.", TextToSpeech.QUEUE_ADD, null, "request-${System.nanoTime()}")
+            }
+        }
+        if (ready) speak() else pendingSpeech += speak
+    }
+
+    private val pendingSpeech = mutableListOf<() -> Unit>()
 
     private fun english(n: Int) = "Token number $n, please come."
 

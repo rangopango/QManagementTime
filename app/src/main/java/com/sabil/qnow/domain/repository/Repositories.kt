@@ -160,7 +160,7 @@ interface QueueRepository {
     fun observeHistory(businessId: String, fromDayKey: Long): Flow<List<QueueToken>>
     suspend fun addWalkIn(business: Business, service: Service?, label: String, staff: com.sabil.qnow.domain.model.Staff? = null): Int
     /** Marks a token done and, in the same write, moves [next] (if any) into the free chair. */
-    suspend fun complete(businessId: String, tokenId: String, next: QueueToken?, paidBy: com.sabil.qnow.domain.model.PaidBy? = null)
+    suspend fun complete(businessId: String, tokenId: String, next: QueueToken?, paidBy: com.sabil.qnow.domain.model.PaidBy? = null, doneBy: com.sabil.qnow.domain.model.Staff? = null)
     /** Fills free chairs with the lowest waiting numbers. */
     suspend fun callNext(businessId: String, tokens: List<QueueToken>)
     suspend fun startGrace(business: Business, tokenId: String)

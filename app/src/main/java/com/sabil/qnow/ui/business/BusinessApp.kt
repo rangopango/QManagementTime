@@ -80,8 +80,7 @@ private enum class SellerTab(val label: String, val icon: ImageVector) {
     QUEUE("Queue", Icons.Rounded.FormatListNumbered),
     BOOKINGS("Bookings", Icons.Rounded.CalendarMonth),
     SUMMARY("Summary", Icons.Rounded.BarChart),
-    STAFF("Staff", Icons.Rounded.Group),
-    GALLERY("Gallery", Icons.Rounded.PhotoLibrary),
+    TEAM("Team", Icons.Rounded.Group),
     PROFILE("Profile", Icons.Rounded.AccountCircle),
 }
 
@@ -136,8 +135,7 @@ private fun SellerHome(onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () 
                 SellerTab.QUEUE -> DashboardScreen(onEdit = onEdit, onSignOut = onSignOut, onDisplay = onDisplay, onPoster = onPoster)
                 SellerTab.BOOKINGS -> BookingsScreen()
                 SellerTab.SUMMARY -> SummaryScreen()
-                SellerTab.STAFF -> StaffScreen()
-                SellerTab.GALLERY -> GalleryScreen()
+                SellerTab.TEAM -> TeamScreen()
                 SellerTab.PROFILE -> SellerProfileScreen(onEdit = onEdit, onPoster = onPoster, onDisplay = onDisplay, onOffers = { offers = true })
             }
         }

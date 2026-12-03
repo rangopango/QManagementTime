@@ -148,7 +148,7 @@ class SellerGalleryViewModel @Inject constructor(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GalleryScreen(vm: SellerGalleryViewModel = hiltViewModel()) {
+fun GalleryScreen(header: Boolean = true, vm: SellerGalleryViewModel = hiltViewModel()) {
     val photos by vm.photos.collectAsStateWithLifecycle()
     val staff by vm.staff.collectAsStateWithLifecycle()
     val uploading by vm.uploading.collectAsStateWithLifecycle()
@@ -163,12 +163,14 @@ fun GalleryScreen(vm: SellerGalleryViewModel = hiltViewModel()) {
     var confirmRemove by remember { mutableStateOf<GalleryPhoto?>(null) }
     var cameraUri by rememberSaveable { mutableStateOf<String?>(null) }
 
+    // One tap and done: a photo goes straight into the gallery, no questions (one barber = his name
+    // is added by itself). Names can still be given from the photo later.
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
-        if (uris.isNotEmpty()) pending = uris
+        if (uris.isNotEmpty()) vm.add(uris, staff.singleOrNull(), "")
     }
     val shoot = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val u = cameraUri
-        if (ok && u != null) pending = listOf(Uri.parse(u))
+        if (ok && u != null) vm.add(listOf(Uri.parse(u)), staff.singleOrNull(), "")
     }
     fun launchCamera() {
         val dir = File(context.cacheDir, "camera").apply { mkdirs() }
@@ -197,7 +199,7 @@ fun GalleryScreen(vm: SellerGalleryViewModel = hiltViewModel()) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            if (header) item(span = { GridItemSpan(maxLineSpan) }) {
                 SellerHeader("Gallery", "Show your best work. Customers see it on your shop page and can book the barber who did it.")
             }
             item(span = { GridItemSpan(maxLineSpan) }) {

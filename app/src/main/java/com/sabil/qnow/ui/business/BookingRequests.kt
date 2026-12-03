@@ -135,12 +135,13 @@ fun RequestCard(
                 "Approve", onClick = onApprove, icon = Icons.Rounded.Check, loading = busy, height = 60.dp,
                 containerColor = Green, contentColor = Color.White, modifier = Modifier.weight(1.4f),
             )
+            // One tap: the customer gets the kind "that time is already taken, pick another" message.
             OutlinedButton(
-                onClick = { declining = true }, enabled = !busy,
-                border = BorderStroke(1.dp, Color(0xFF90A4AE)),
+                onClick = { onDecline(DeclineReason.BUSY) }, enabled = !busy,
+                border = BorderStroke(1.5.dp, Color(0xFFE57373)),
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.weight(1f).height(60.dp),
-            ) { Text("Can't make it", color = Color(0xFF455A64), maxLines = 1) }
+            ) { Text("✗", color = Color(0xFFE53935), style = MaterialTheme.typography.headlineSmall) }
         }
     }
     if (declining) {
