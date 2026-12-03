@@ -42,6 +42,11 @@ const db = getFirestore();
 const BARBER = [['Haircut', 120, 20], ['Beard trim', 60, 10], ['Clean shave', 50, 10], ['Kids haircut', 90, 15], ['Head massage', 100, 15]];
 const SALON = [['Haircut & style', 300, 30], ['Hair spa', 700, 45], ['Hair colour', 900, 60], ['Blow-dry', 250, 20]];
 const PARLOUR = [['Facial', 500, 40], ['Threading', 50, 10], ['Waxing', 300, 30], ['Manicure', 350, 30]];
+// Prototype version 2: more kinds of grooming and craft.
+const HENNA = [['Mehndi: both hands', 500, 60], ['Bridal mehndi', 2500, 180], ['Arabic design', 350, 40], ['Feet mehndi', 400, 45]];
+const NAILS = [['Manicure', 350, 30], ['Pedicure', 450, 40], ['Gel nails', 900, 60], ['Nail art', 600, 45]];
+const BRIDAL = [['Bridal makeup', 8000, 150], ['Party makeup', 2000, 60], ['Saree draping', 500, 20], ['Hair styling', 800, 45]];
+const ARTISAN = [['Custom portrait sketch', 600, 60], ['Pottery class', 400, 90], ['Name calligraphy', 200, 20], ['Handmade jewellery fitting', 300, 30]];
 const SHOPS = [
   ['[Bot] Fade Factory', 'BARBER', 'College Road', 2, 'OPEN', BARBER],
   ['[Bot] Urban Mane Salon', 'SALON', 'Park Road', 3, 'OPEN', SALON],
@@ -63,6 +68,16 @@ const SHOPS = [
   ['[Bot] Little Cuts Kids Salon', 'BARBER', 'Sonai Road', 1, 'OPEN', BARBER],
   ['[Bot] Velvet Glow Parlour', 'PARLOUR', 'Bilpar', 2, 'OPEN', PARLOUR],
   ['[Bot] Old Town Barber', 'BARBER', 'Chandmari', 2, 'OPEN', BARBER],
+  // Prototype version 2 (remove these with: node bots.mjs remove-v2)
+  ['[Bot] Rang Mehndi Art', 'HENNA', 'Tarapur', 2, 'OPEN', HENNA],
+  ['[Bot] Hina by Ayesha', 'HENNA', 'Rongpur', 1, 'OPEN', HENNA],
+  ['[Bot] Shringar Henna Studio', 'HENNA', 'Itkhola', 1, 'OPEN', HENNA],
+  ['[Bot] Polish & Pamper Nails', 'NAILS', 'Premtala', 2, 'OPEN', NAILS],
+  ['[Bot] Glam Nail Bar', 'NAILS', 'Hospital Road', 1, 'OPEN', NAILS],
+  ['[Bot] Dulhan Bridal Studio', 'BRIDAL', 'Park Road', 2, 'OPEN', BRIDAL],
+  ['[Bot] Glow Up Makeup Lounge', 'BRIDAL', 'Club Road', 1, 'OPEN', BRIDAL],
+  ['[Bot] Mitti Pottery & Crafts', 'ARTISAN', 'Ambikapur', 1, 'OPEN', ARTISAN],
+  ['[Bot] Kalam Calligraphy Corner', 'ARTISAN', 'Janiganj', 1, 'OPEN', ARTISAN],
 ];
 const NAMES = ['Aarav', 'Riya', 'Kabir', 'Ananya', 'Vihaan', 'Meera', 'Arjun', 'Isha', 'Rohan', 'Sara', 'Dev', 'Nisha',
   'Kunal', 'Pooja', 'Rahul', 'Sneha', 'Aditya', 'Priya', 'Imran', 'Ayesha', 'Bikash', 'Rupa', 'Sanjay', 'Tania'];
@@ -157,6 +172,34 @@ async function serve(bizId, biz) {
   return waiting;
 }
 
+// A bot customer asks a real shop for a time on a coming day (status REQUESTED), so the owner
+// can try Approve / Can't make it. Skips a time that's already taken.
+async function addBotRequest(bizId, biz) {
+  const day = dayKey() + 1 + Math.floor(Math.random() * 5);
+  const minute = (10 + Math.floor(Math.random() * 9)) * 60 + (Math.random() < 0.5 ? 0 : 30);
+  const id = `${day}-b${minute}-0`;
+  const ref = db.doc(`businesses/${bizId}/tokens/${id}`);
+  if ((await ref.get()).exists) return;
+  const s = (biz.services ?? [])[0] ?? { id: 'any', name: 'Haircut', durationMinutes: 30, price: 0 };
+  await ref.set({
+    bot: true, dayKey: day, number: 0, status: biz.autoAccept ? 'WAITING' : 'REQUESTED', serviceId: s.id, serviceName: s.name,
+    durationMinutes: s.durationMinutes ?? 30, price: s.price ?? 0, staffId: null, staffName: null,
+    source: 'BOOKING', createdAt: FieldValue.serverTimestamp(), bookedFor: minute, seat: 0,
+  });
+  await db.doc(`businesses/${bizId}/holders/${id}`).set({ bot: true, customerId: null, label: `${pick(NAMES)} (bot)`, dayKey: day });
+}
+
+// Bot shops answer booking requests like a busy barber would: mostly yes, sometimes a kind no.
+async function answerRequests(bizId) {
+  const reqs = await db.collection(`businesses/${bizId}/tokens`).where('status', '==', 'REQUESTED').get();
+  for (const d of reqs.docs) {
+    const age = Date.now() - (d.data().createdAt?.toMillis() ?? Date.now());
+    if (age < 60_000) continue; // give it a minute, like a person would
+    if (Math.random() < 0.85) await d.ref.update({ status: 'WAITING', confirmedAt: FieldValue.serverTimestamp() });
+    else await d.ref.update({ status: 'DECLINED', declineReason: pick(['BUSY', 'AWAY']), completedAt: FieldValue.serverTimestamp() });
+  }
+}
+
 // Kept light on purpose: a round every BOT_INTERVAL seconds (default 90) and it stops by itself
 // after BOT_HOURS hours (default 2), so the bots can't use up the free plan's daily reads.
 async function run() {
@@ -173,6 +216,7 @@ async function run() {
         if (biz.bot) {
           botShops++;
           const waiting = await serve(id, biz);
+          await answerRequests(id);
           if (biz.status === 'OPEN') {
             // First round: fill each open shop to a realistic line (3-7 waiting); then keep it busy.
             const target = round === 1 ? 3 + Math.floor(Math.random() * 5) : waiting < 8 && Math.random() < 0.6 ? waiting + 1 : waiting;
@@ -188,6 +232,8 @@ async function run() {
             const target = round === 1 ? Math.max(waiting, 3) : waiting < 6 && Math.random() < 0.4 ? waiting + 1 : waiting;
             for (let k = waiting; k < target; k++) await addBotCustomer(id);
           }
+          // Booking requests to answer: one at the start, then now and then (shops that take bookings).
+          if (biz.bookingOn !== false && (round === 1 || Math.random() < 0.12)) await addBotRequest(id, biz);
         }
       } catch (e) { console.log(`${biz.name}: ${e.message}`); }
     }
@@ -223,6 +269,10 @@ const PHOTO_SEARCH = {
   BARBER: ['barbershop interior', 'barber shop chair', 'barber haircut'],
   SALON: ['hair salon interior', 'hairdresser salon', 'hair salon'],
   PARLOUR: ['beauty salon', 'beauty parlour', 'nail salon'],
+  HENNA: ['mehndi hand', 'henna hand design', 'mehendi'],
+  NAILS: ['manicure', 'nail art', 'pedicure'],
+  BRIDAL: ['bridal makeup india', 'indian bride makeup', 'makeup artist'],
+  ARTISAN: ['pottery wheel', 'calligraphy', 'handicraft india'],
 };
 async function commonsPool(queries) {
   const urls = new Set();
@@ -250,6 +300,8 @@ async function photos() {
   for (const [cat, qs] of Object.entries(PHOTO_SEARCH)) { pools[cat] = await commonsPool(qs); console.log(`${cat}: ${pools[cat].length} photos found`); }
   for (const d of shops.docs) {
     const biz = d.data(), pool = pools[biz.category] ?? pools.BARBER;
+    // Only shops without pictures yet (so new shops get photos and old ones keep theirs).
+    if ((biz.photoIds ?? []).length > 0 && process.argv[3] !== 'all') continue;
     const ids = [];
     let thumb = null;
     while (ids.length < 3 && pool.length) {
@@ -270,7 +322,7 @@ async function photos() {
 async function services() {
   const shops = await db.collection('businesses').where('bot', '==', true).get();
   for (const d of shops.docs) {
-    const biz = d.data(), list = { BARBER, SALON, PARLOUR }[biz.category] ?? BARBER;
+    const biz = d.data(), list = { BARBER, SALON, PARLOUR, HENNA, NAILS, BRIDAL, ARTISAN }[biz.category] ?? BARBER;
     await d.ref.update({ services: list.map(([n, p, m], j) => ({ id: `${d.id}-s${j}`, name: n, price: p, durationMinutes: m })) });
     console.log(`services updated: ${biz.name}`);
   }
@@ -282,5 +334,12 @@ else if (cmd === 'photos') await photos();
 else if (cmd === 'seed') await seed();
 else if (cmd === 'run') await run();
 else if (cmd === 'remove') await remove();
-else console.log('Usage: node bots.mjs seed | run | remove');
+else if (cmd === 'remove-v2') {
+  // Prototype version 2 off: remove only the henna, nails, bridal and artisan bot shops.
+  const v2 = await db.collection('businesses').where('bot', '==', true).get();
+  for (const d of v2.docs) {
+    if (['HENNA', 'NAILS', 'BRIDAL', 'ARTISAN'].includes(d.data().category)) { await db.recursiveDelete(d.ref); console.log(`removed ${d.data().name}`); }
+  }
+}
+else console.log('Usage: node bots.mjs seed | run | photos | services | remove | remove-v2');
 process.exit(0);

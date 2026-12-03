@@ -73,6 +73,8 @@ class FirestoreBusinessRepository @Inject constructor(
         return combine(flows) { parts ->
             parts.toList().flatten()
                 .distinctBy { it.id }
+                // Prototype version 2 kinds (henna, nails, bridal, artisan) only while it's switched on.
+                .filter { it.category.visible }
                 .filter { biz ->
                     val loc = biz.location ?: return@filter false
                     GeoFireUtils.getDistanceBetween(FireGeo(loc.lat, loc.lng), FireGeo(center.lat, center.lng)) <= radiusM

@@ -31,8 +31,8 @@ android {
         applicationId = "com.sabil.qnow"
         minSdk = 26
         targetSdk = 37
-        versionCode = 13
-        versionName = "2.3.0"
+        versionCode = 14
+        versionName = "2.3.1"
         // Real phones and tablets are ARM; x86 copies (emulators only) doubled the APK size.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
 
@@ -56,6 +56,11 @@ android {
     androidResources {
         // The hair model must stay uncompressed so it can be memory-mapped.
         noCompress += "tflite"
+    }
+    packaging {
+        // Zip the native libraries inside the APK (calls, hair AI): a much smaller download.
+        // Android unpacks them once at install, so the app runs the same.
+        jniLibs { useLegacyPackaging = true }
     }
     buildFeatures {
         compose = true

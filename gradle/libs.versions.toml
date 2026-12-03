@@ -77,7 +77,7 @@ mediapipe-vision = { group = "com.google.mediapipe", name = "tasks-vision", vers
 camerax-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
 camerax-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
 camerax-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
-mlkit-face = { group = "com.google.mlkit", name = "face-detection", version.ref = "mlkitFace" }
+mlkit-face = { group = "com.google.android.gms", name = "play-services-mlkit-face-detection", version = "17.1.0" }
 maps-compose = { group = "com.google.maps.android", name = "maps-compose", version.ref = "mapsCompose" }
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
 geofire-common = { group = "com.firebase", name = "geofire-android-common", version.ref = "geofire" }

@@ -58,6 +58,7 @@ class NewBookingAlerts @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
     @Volatile private var latestHolders: Map<String, TokenHolder> = emptyMap()
+    private val earlyTold = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Synchronized
@@ -85,7 +86,12 @@ class NewBookingAlerts @Inject constructor(
                     if (seen == null) {
                         // What's already there when we start isn't new.
                         known = tokens.map { it.id }.toMutableSet()
+                        earlyTold.addAll(tokens.filter { it.earlyFromMillis != null }.map { it.id })
                         return@collect
+                    }
+                    // A booked customer tapped "I can come earlier": tell the shop.
+                    tokens.filter { it.earlyFromMillis != null && it.status == TokenStatus.WAITING && earlyTold.add(it.id) }.forEach { t ->
+                        showEarlyAlert(context, t, latestHolders[t.id]?.label)
                     }
                     tokens.filter { it.id !in seen }.forEach { t ->
                         seen += t.id
@@ -152,6 +158,30 @@ internal fun showShopAlert(context: Context, t: QueueToken, holderLabel: String?
         .build()
     @Suppress("MissingPermission")
     NotificationManagerCompat.from(context).notify("booking/${t.id}", 2, n)
+}
+
+/** "🙋 Rahul (booked 8:00) can come now": the shop can call them in if a chair is free. */
+internal fun showEarlyAlert(context: Context, t: QueueToken, holderLabel: String?) {
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+    val who = holderLabel?.takeIf { it.isNotBlank() } ?: "A customer"
+    val text = "Booked for ${clockTime(t.bookedFor ?: 0)}. If a chair is free, call them in early."
+    val open = PendingIntent.getActivity(
+        context, 7002,
+        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+    val n = NotificationCompat.Builder(context, SHOP_CHANNEL)
+        .setSmallIcon(R.drawable.ic_notification)
+        .setColor(ContextCompat.getColor(context, R.color.brand_primary))
+        .setContentTitle("🙋 $who can come now")
+        .setContentText(text)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setAutoCancel(true)
+        .setContentIntent(open)
+        .build()
+    @Suppress("MissingPermission")
+    NotificationManagerCompat.from(context).notify("early/${t.id}", 3, n)
 }
 
 private const val SHOP_CHANNEL = "new_bookings"

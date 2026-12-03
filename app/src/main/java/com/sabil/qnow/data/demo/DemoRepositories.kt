@@ -202,6 +202,9 @@ class DemoQueueRepository @Inject constructor(private val world: DemoWorld) : Qu
     override suspend fun checkIn(businessId: String, tokenId: String) = world.edit {
         setToken(businessId, tokenId) { it.copy(arrivedAtMillis = System.currentTimeMillis()) }
     }
+    override suspend fun comeEarly(businessId: String, tokenId: String) = world.edit {
+        setToken(businessId, tokenId) { it.copy(earlyFromMillis = System.currentTimeMillis()) }
+    }
     override suspend fun approveBooking(businessId: String, tokenId: String) = world.edit {
         setToken(businessId, tokenId) { it.copy(status = TokenStatus.WAITING, confirmedAtMillis = System.currentTimeMillis()) }
     }

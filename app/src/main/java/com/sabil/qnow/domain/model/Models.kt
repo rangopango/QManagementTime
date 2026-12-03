@@ -3,14 +3,36 @@ package com.sabil.qnow.domain.model
 /** Which side of the app a signed-in person uses. Chosen once on first login. */
 enum class UserRole { CUSTOMER, BUSINESS }
 
-/** Kinds of queue-based business. Barbers, salons and parlours are live first; the rest are ready for later. */
-enum class BusinessCategory(val label: String, val enabled: Boolean) {
-    BARBER("Barber", true),
-    SALON("Salon", true),
-    PARLOUR("Beauty parlour", true),
-    CAR_WASH("Car wash", false),
-    CLINIC("Clinic", false),
-    OTHER("Other", false),
+/**
+ * Kinds of queue-based business. Barbers, salons and parlours are version 1. Henna, nails, bridal
+ * & makeup and artisans are prototype version 2 ([com.sabil.qnow.core.Prototype.V2]). Each has a
+ * picture (emoji) so it reads without words.
+ */
+enum class BusinessCategory(val label: String, val emoji: String, val enabled: Boolean, val prototypeV2: Boolean = false) {
+    BARBER("Barber", "💈", true),
+    SALON("Salon", "💇", true),
+    PARLOUR("Beauty parlour", "🌸", true),
+    HENNA("Henna / Mehndi artist", "🖐️", com.sabil.qnow.core.Prototype.V2, prototypeV2 = true),
+    NAILS("Manicure & pedicure", "💅", com.sabil.qnow.core.Prototype.V2, prototypeV2 = true),
+    BRIDAL("Bridal & makeup", "👰", com.sabil.qnow.core.Prototype.V2, prototypeV2 = true),
+    ARTISAN("Artisan", "🎨", com.sabil.qnow.core.Prototype.V2, prototypeV2 = true),
+    CAR_WASH("Car wash", "🚗", false),
+    CLINIC("Clinic", "🩺", false),
+    OTHER("Other", "🏪", false);
+
+    /** Shown in the app: version 1 always, prototype version 2 only while it's switched on. */
+    val visible: Boolean get() = !prototypeV2 || com.sabil.qnow.core.Prototype.V2
+
+    /** Starter services for a new shop of this kind (name, price, minutes); the owner edits them. */
+    val starterServices: List<Triple<String, String, String>>
+        get() = when (this) {
+            HENNA -> listOf(Triple("Mehndi: both hands", "", "60"), Triple("Bridal mehndi", "", "180"), Triple("Arabic design", "", "40"))
+            NAILS -> listOf(Triple("Manicure", "", "30"), Triple("Pedicure", "", "40"), Triple("Nail art", "", "45"))
+            BRIDAL -> listOf(Triple("Bridal makeup", "", "150"), Triple("Party makeup", "", "60"), Triple("Saree draping", "", "20"))
+            ARTISAN -> listOf(Triple("Custom order", "", "60"), Triple("Class / workshop", "", "90"))
+            PARLOUR -> listOf(Triple("Facial", "", "40"), Triple("Threading", "", "10"), Triple("Waxing", "", "30"))
+            else -> listOf(Triple("Haircut", "", "20"))
+        }
 }
 
 /** Manual availability switch the business controls from its dashboard. */
@@ -206,6 +228,8 @@ data class QueueToken(
     val confirmedAtMillis: Long? = null,
     /** Why the shop couldn't take a booking request. */
     val declineReason: DeclineReason? = null,
+    /** A booked customer said "I can come earlier": free from this moment, if a chair opens up. */
+    val earlyFromMillis: Long? = null,
 ) {
     val isBooking: Boolean get() = bookedFor != null
     /** Waiting for the shop to say yes. */

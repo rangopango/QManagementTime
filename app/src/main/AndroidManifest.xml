@@ -43,6 +43,12 @@
             android:name="com.google.android.geo.API_KEY"
             android:value="${MAPS_API_KEY}" />
 
+        <!-- Face finding comes from Google Play services (not built into the app, ~17 MB smaller);
+             ask for it at install so the Live Mirror is ready on first use. -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="face" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

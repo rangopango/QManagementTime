@@ -122,7 +122,7 @@ fun BusinessDetailScreen(
                 Icons.Rounded.Storefront, "Business not found", "It may have been removed.",
                 Modifier.align(Alignment.Center), "Go back", onBack,
             )
-            else -> DetailContent(live, state, vm)
+            else -> DetailContent(live, state, vm, onOpenToken = { t -> onToken(live.business.id, t) })
         }
 
         // Floating header buttons over the photo.
@@ -179,6 +179,43 @@ fun BusinessDetailScreen(
     }
 }
 
+/** "Your booking here": each booking as a calendar page, the time, and ✅ confirmed or ⏳ waiting. Tap to open it. */
+@Composable
+private fun MyBookingsHere(bookings: List<com.sabil.qnow.domain.model.QueueToken>, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        Text(if (bookings.size == 1) "Your booking here" else "Your bookings here", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        bookings.forEach { t ->
+            val confirmed = !t.isRequest
+            Surface(
+                onClick = { onOpen(t.id) },
+                shape = MaterialTheme.shapes.large,
+                color = if (confirmed) Color(0xFFE8F5E9) else Color(0xFFFFF8E1),
+                border = BorderStroke(1.5.dp, if (confirmed) Color(0xFF43A047) else Color(0xFFFFB300)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(Modifier.padding(Space.md), verticalAlignment = Alignment.CenterVertically) {
+                    com.sabil.qnow.ui.components.CalendarTile(t.dayKey, width = 48.dp)
+                    Spacer(Modifier.width(Space.md))
+                    Column(Modifier.weight(1f)) {
+                        Text(com.sabil.qnow.domain.model.clockTime(t.bookedFor ?: 0), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            listOfNotNull(bookingDayLabel(t.dayKey), t.serviceName).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        if (confirmed) "✅ Confirmed" else "⏳ Waiting for OK",
+                        style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+                        color = if (confirmed) Color(0xFF1B5E20) else Color(0xFF8D5A00),
+                    )
+                    Text("  ›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun RoundIcon(onClick: () -> Unit, content: @Composable () -> Unit) {
     IconButton(
@@ -189,7 +226,7 @@ private fun RoundIcon(onClick: () -> Unit, content: @Composable () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DetailContent(live: LiveBusiness, state: DetailUiState, vm: BusinessDetailViewModel) {
+private fun DetailContent(live: LiveBusiness, state: DetailUiState, vm: BusinessDetailViewModel, onOpenToken: (String) -> Unit) {
     val biz = live.business
     // The big photo viewer: which list it shows and where it starts.
     var viewer by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Pair<List<com.sabil.qnow.domain.model.GalleryPhoto>, Int>?>(null) }
@@ -231,6 +268,10 @@ private fun DetailContent(live: LiveBusiness, state: DetailUiState, vm: Business
                 }
                 biz.publicPhone?.let { InfoLine(Icons.Rounded.Phone, it) }
             }
+        }
+        // Already booked here? Show it right at the top of the shop's page too.
+        if (state.myBookings.isNotEmpty()) {
+            item { MyBookingsHere(state.myBookings, onOpenToken, Modifier.padding(start = Space.screen, end = Space.screen, bottom = Space.md)) }
         }
         item { LiveQueueCard(live, Modifier.padding(horizontal = Space.screen), myTokenId = state.myToken) }
         if (biz.loyaltyEvery > 0) {

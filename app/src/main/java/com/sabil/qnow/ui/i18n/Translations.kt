@@ -234,6 +234,12 @@ object Translations {
         "Now" to t("अभी", "এখন", "এতিয়া"),
         "Choose language" to t("भाषा चुनें", "ভাষা বাছুন", "ভাষা বাছক"),
 
+        // Prototype version 2: more kinds of service
+        "Henna / Mehndi artist" to t("मेहंदी कलाकार", "মেহেদি শিল্পী", "মেহেন্দী শিল্পী"),
+        "Manicure & pedicure" to t("मैनीक्योर और पेडीक्योर", "ম্যানিকিওর ও পেডিকিওর", "মেনিকিউৰ আৰু পেডিকিউৰ"),
+        "Bridal & makeup" to t("दुल्हन और मेकअप", "কনে সাজ ও মেকআপ", "কইনা সাজ আৰু মেকআপ"),
+        "Artisan" to t("कारीगर", "কারিগর", "শিল্পী"),
+
         // Keep QNow running (battery)
         "Don't miss your turn" to t("अपनी बारी न चूकें", "আপনার পালা মিস করবেন না", "আপোনাৰ পাল নেহেৰুৱাব"),
         "Tap here so the shop's calls and your alerts always reach you." to t(

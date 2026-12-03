@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -243,10 +245,11 @@ fun AiStyleScreen(onFindBarber: () -> Unit, onLiveMirror: () -> Unit = {}, vm: A
     var geminiMissing by remember { mutableStateOf<Pick?>(null) }
 
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::usePhoto) }
-    val camera = rememberLauncherForActivityResult(TakeSelfie()) { ok -> if (ok) cameraUri?.let(vm::usePhoto) }
-    fun openCamera() {
-        runCatching { val uri = newCameraUri(context); cameraUri = uri; camera.launch(uri) }
-            .onFailure { vm.say("Couldn't open the camera. Use Gallery instead.") }
+    // QNow's own camera, always the front one (the phone's camera app often opened the back one).
+    var selfieCam by remember { mutableStateOf(false) }
+    fun openCamera() { selfieCam = true }
+    if (selfieCam) {
+        SelfieCamera(onShot = { uri -> selfieCam = false; vm.usePhoto(uri) }, onClose = { selfieCam = false })
     }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) openCamera() else vm.say("Camera permission is needed to take a selfie. You can still use Gallery.")
@@ -411,21 +414,27 @@ private fun PhotoPanel(
         val photo = s.photo
         when {
             s.loadingPhoto -> CircularProgressIndicator()
-            photo == null -> Column(Modifier.padding(Space.xl), horizontalAlignment = Alignment.CenterHorizontally) {
+            // Small phones have little room here: both buttons side by side, and it scrolls, so none is ever cut off.
+            photo == null -> Column(
+                Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(Space.lg),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Box(
-                    Modifier.size(96.dp).clip(CircleShape).background(QNowTheme.extended.heroGradient),
+                    Modifier.size(64.dp).clip(CircleShape).background(QNowTheme.extended.heroGradient),
                     contentAlignment = Alignment.Center,
-                ) { Text("🙂", style = MaterialTheme.typography.displaySmall) }
-                Spacer(Modifier.height(Space.lg))
-                Text("Add your photo", style = MaterialTheme.typography.headlineSmall)
+                ) { Text("🙂", style = MaterialTheme.typography.headlineMedium) }
+                Spacer(Modifier.height(Space.sm))
+                Text("Add your photo", style = MaterialTheme.typography.titleLarge)
                 Text(
                     "A clear, front-facing photo works best. Then tap any style to see it on you.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(Space.lg))
-                PrimaryButton("Choose photo", onClick = onPick, icon = Icons.Rounded.PhotoLibrary, modifier = Modifier.width(240.dp))
-                Spacer(Modifier.height(Space.sm))
-                SecondaryButton("Take selfie", onClick = onSelfie, icon = Icons.Rounded.AddAPhoto, modifier = Modifier.width(240.dp))
+                Spacer(Modifier.height(Space.md))
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.widthIn(max = 420.dp)) {
+                    // The front camera, inside QNow: the quickest way.
+                    PrimaryButton("Selfie", onClick = onSelfie, icon = Icons.Rounded.AddAPhoto, modifier = Modifier.weight(1f))
+                    SecondaryButton("Photos", onClick = onPick, icon = Icons.Rounded.PhotoLibrary, modifier = Modifier.weight(1f))
+                }
             }
             else -> {
                 val shown = if (comparing) photo else s.result ?: photo

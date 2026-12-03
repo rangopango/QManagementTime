@@ -213,12 +213,12 @@ private fun ShopStep(s: BusinessFormState, vm: BusinessFormViewModel) {
     Field(s.name, { v -> vm.edit { copy(name = v.take(80)) } }, "Shop name")
     Text("Type of business", style = MaterialTheme.typography.titleSmall)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        BusinessCategory.entries.forEach { c ->
+        BusinessCategory.entries.filter { it.visible }.forEach { c ->
             FilterChip(
                 selected = s.category == c,
                 enabled = c.enabled,
-                onClick = { vm.edit { copy(category = c) } },
-                label = { Text(if (c.enabled) c.label else "${c.label} · soon") },
+                onClick = { vm.setCategory(c) },
+                label = { Text(if (c.enabled) "${c.emoji} ${c.label}" else "${c.emoji} ${c.label} · soon") },
                 shape = CircleShape,
             )
         }

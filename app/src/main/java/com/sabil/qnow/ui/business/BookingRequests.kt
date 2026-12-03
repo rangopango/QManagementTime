@@ -148,6 +148,41 @@ fun RequestCard(
     }
 }
 
+/**
+ * The chair is free and nobody is waiting, and a booked customer said "I can come earlier":
+ * call them (inside QNow), and tap Arrived when they walk in, so they take the free chair.
+ */
+@Composable
+fun EarlySuggestion(token: QueueToken, label: String?, onPhone: (() -> Unit)?, onArrived: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier.fillMaxWidth().clip(shape)
+            .background(Brush.linearGradient(listOf(Color(0xFFE8F5E9), Color(0xFFF1F8E9))))
+            .border(1.5.dp, Green, shape)
+            .padding(Space.lg),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("🙋", fontSize = 28.sp)
+            Spacer(Modifier.width(Space.md))
+            Column(Modifier.weight(1f)) {
+                Text("Chair free: ${label?.ifBlank { null } ?: "a customer"} can come now", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color(0xFF1B5E20))
+                Text("Booked for ${clockTime(token.bookedFor ?: 0)}. Call them in early?", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF2E7D32))
+            }
+        }
+        Spacer(Modifier.height(Space.md))
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            if (onPhone != null) PrimaryButton(
+                "Call", onClick = onPhone, icon = Icons.Rounded.Call, height = 56.dp,
+                containerColor = Green, contentColor = Color.White, modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(
+                onClick = onArrived, border = BorderStroke(1.dp, Green), shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.weight(1f).height(56.dp),
+            ) { Text("✋ Arrived", color = Color(0xFF1B5E20)) }
+        }
+    }
+}
+
 /** Three kind reasons, one tap each. The customer gets a gentle message and can pick another time. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

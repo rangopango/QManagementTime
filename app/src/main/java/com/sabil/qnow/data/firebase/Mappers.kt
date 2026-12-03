@@ -129,6 +129,7 @@ fun DocumentSnapshot.toToken(businessId: String): QueueToken? {
         arrivedAtMillis = millis("arrivedAt"),
         seat = getLong("seat")?.toInt(),
         confirmedAtMillis = millis("confirmedAt"),
+        earlyFromMillis = millis("earlyFrom"),
         declineReason = str("declineReason")?.let { v -> com.sabil.qnow.domain.model.DeclineReason.entries.firstOrNull { it.name == v } },
     )
 }

@@ -389,8 +389,9 @@ fun FavouriteRow(live: LiveBusiness, modifier: Modifier = Modifier, distanceKm: 
         Row(Modifier.padding(Space.md), verticalAlignment = Alignment.CenterVertically) {
             Box {
                 BusinessThumb(biz.thumbnail, biz.name, Modifier.size(64.dp))
-                // Someone is in the chair right now: snipping scissors in the corner.
-                if (live.summary.servingNumbers.isNotEmpty()) {
+                // Someone is in the chair right now: snipping scissors in the corner. Only while the
+                // shop is open: on a break or closed the scissors stop, even if nobody pressed Done.
+                if (biz.status == com.sabil.qnow.domain.model.BusinessStatus.OPEN && live.summary.servingNumbers.isNotEmpty()) {
                     CuttingBadge(Modifier.align(Alignment.BottomEnd).offset(x = 12.dp, y = 12.dp))
                 }
             }

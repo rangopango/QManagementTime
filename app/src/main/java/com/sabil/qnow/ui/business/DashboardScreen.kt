@@ -199,6 +199,17 @@ fun DashboardScreen(onEdit: () -> Unit, onSignOut: () -> Unit, onDisplay: () -> 
                     )
                 }
             }
+            // A chair is free and nobody is waiting: suggest a booked customer who can come earlier.
+            val early = com.sabil.qnow.domain.queue.WaitEstimator.canComeEarly(live.tokens, now, live.business.utcOffsetMinutes)
+            if (s.freeChairs > 0 && s.callable.isEmpty() && early.isNotEmpty()) {
+                items(early, key = { "early-" + it.id }) { t ->
+                    EarlySuggestion(
+                        token = t, label = s.holders[t.id]?.label,
+                        onPhone = callFor(t), onArrived = { vm.bookingArrived(t) },
+                        modifier = Modifier.padding(horizontal = Space.screen).animateItem(),
+                    )
+                }
+            }
             item { SectionHeader("Waiting · ${s.waiting.size}", Modifier.padding(horizontal = Space.screen)) }
             if (s.waiting.isEmpty()) {
                 item {
@@ -585,7 +596,11 @@ private fun WaitingRow(
                             com.sabil.qnow.domain.queue.BookingSlots.Phase.DUE -> Pill("Due now", green, live = true)
                             com.sabil.qnow.domain.queue.BookingSlots.Phase.HERE -> Pill("Here ✓", green)
                             com.sabil.qnow.domain.queue.BookingSlots.Phase.LATE -> Pill("Late", orange)
-                            else -> Pill(if (token.arrivedAtMillis != null) "Booked · here" else "Booked", MaterialTheme.colorScheme.primary)
+                            else -> when {
+                            token.arrivedAtMillis != null -> Pill("Here early ✓", green)
+                            token.earlyFromMillis != null -> Pill("🙋 Can come now", green)
+                            else -> Pill("Booked", MaterialTheme.colorScheme.primary)
+                        }
                         }
                     }
                 }

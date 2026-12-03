@@ -227,6 +227,12 @@ fun TokenScreen(
                 // A booking on its day: one big ✋ "I'm here" from an hour before, so they go to the next free chair.
                 if (token.isBooking && token.status == TokenStatus.WAITING && token.dayKey == todayKey()) {
                     val checkingIn by vm.checkingIn.collectAsStateWithLifecycle()
+                    // Before their time: "I can come earlier" (from this moment), to fill a free chair.
+                    if (token.arrivedAtMillis == null &&
+                        com.sabil.qnow.domain.queue.BookingSlots.phase(token, state.nowMillis, live.business.utcOffsetMinutes) == com.sabil.qnow.domain.queue.BookingSlots.Phase.UPCOMING
+                    ) {
+                        EarlyCard(token.earlyFromMillis != null, live.business.name.removePrefix("[Bot] "), token.bookedFor ?: 0, checkingIn, vm::comeEarly)
+                    }
                     CheckInCard(token, live.business.utcOffsetMinutes, state.nowMillis, checkingIn, vm::checkIn)
                 }
                 // Pay the shop straight from the customer's own UPI app, once they're in the chair or done today.
@@ -402,6 +408,43 @@ private fun CheckInCard(token: QueueToken, utcOffsetMinutes: Int, now: Long, bus
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
             )
+        }
+    }
+}
+
+/**
+ * "I can come earlier": one tap tells the barber they're free from this moment. Their booked time
+ * stays safe; if a chair is free with nobody waiting, the barber calls them in.
+ */
+@Composable
+private fun EarlyCard(told: Boolean, shopName: String, bookedFor: Int, busy: Boolean, onEarly: () -> Unit) {
+    val green = Color(0xFF43A047)
+    if (told) {
+        RequestStatusCard(
+            "🙋", Color(0xFFE8F5E9), Color(0xFF1B5E20),
+            "$shopName knows you can come now",
+            "Keep your phone close: they'll call you when a chair is free. Your ${com.sabil.qnow.domain.model.clockTime(bookedFor)} stays yours.",
+        )
+    } else {
+        Surface(
+            onClick = onEarly, enabled = !busy,
+            shape = MaterialTheme.shapes.large, color = Color(0xFFE8F5E9),
+            border = androidx.compose.foundation.BorderStroke(1.5.dp, green),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(Modifier.padding(Space.lg), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).clip(CircleShape).background(green), contentAlignment = Alignment.Center) {
+                    Text("🙋", style = MaterialTheme.typography.titleLarge)
+                }
+                Spacer(Modifier.width(Space.md))
+                Column(Modifier.weight(1f)) {
+                    Text("I can come earlier", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color(0xFF1B5E20))
+                    Text(
+                        "Free now? Tap, and the barber can call you in when a chair is free. Your ${com.sabil.qnow.domain.model.clockTime(bookedFor)} stays yours.",
+                        style = MaterialTheme.typography.bodySmall, color = Color(0xFF1B5E20),
+                    )
+                }
+            }
         }
     }
 }

@@ -188,6 +188,20 @@ class BusinessFormViewModel @Inject constructor(
         viewModelScope.launch { location.lastKnownLocation()?.let(::setLocation) }
     }
 
+    /**
+     * Picks the kind of business. A new shop that hasn't typed its services yet gets a starter list
+     * for that kind (e.g. a henna artist gets "Mehndi: both hands"); the owner adds the prices.
+     */
+    fun setCategory(c: BusinessCategory) = _state.update { s ->
+        val untouched = s.services.all { it.price.isBlank() } &&
+            s.services.map { it.name } in BusinessCategory.entries.map { cat -> cat.starterServices.map { it.first } }
+        s.copy(
+            category = c,
+            services = if (!s.editing && untouched) c.starterServices.map { (n, p, m) -> ServiceDraft(name = n, price = p, minutes = m) } else s.services,
+            error = null,
+        )
+    }
+
     fun addService() = _state.update { it.copy(services = it.services + ServiceDraft()) }
     fun updateService(d: ServiceDraft) = _state.update { s -> s.copy(services = s.services.map { if (it.id == d.id) d else it }, error = null) }
     fun removeService(id: String) = _state.update { s -> s.copy(services = s.services.filterNot { it.id == id }) }

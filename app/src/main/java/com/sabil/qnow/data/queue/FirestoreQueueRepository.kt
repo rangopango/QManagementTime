@@ -205,6 +205,10 @@ class FirestoreQueueRepository @Inject constructor(
         )).await()
     }
 
+    override suspend fun comeEarly(businessId: String, tokenId: String) {
+        tokens(businessId).document(tokenId).update("earlyFrom", FieldValue.serverTimestamp()).await()
+    }
+
     override suspend fun approveBooking(businessId: String, tokenId: String) {
         tokens(businessId).document(tokenId).update(mapOf(
             "status" to TokenStatus.WAITING.name,

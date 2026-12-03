@@ -98,8 +98,19 @@ object WaitEstimator {
             it.isBooking && BookingSlots.phase(it, nowMillis, utcOffsetMinutes).let { p -> p == BookingSlots.Phase.DUE || p == BookingSlots.Phase.HERE }
         }.sortedBy { it.bookedFor }
         val normal = waiting.filter { !it.isBooking }.sortedBy { it.number }
-        return due + normal
+        // Booked for later but already here early: they only fill a free chair, after everyone waiting.
+        val earlyHere = waiting.filter {
+            it.isBooking && it.arrivedAtMillis != null && BookingSlots.phase(it, nowMillis, utcOffsetMinutes) == BookingSlots.Phase.UPCOMING
+        }.sortedBy { it.bookedFor }
+        return due + normal + earlyHere
     }
+
+    /** Booked for later, said "I can come earlier", not at the shop yet: the barber may call them in. */
+    fun canComeEarly(tokens: List<QueueToken>, nowMillis: Long, utcOffsetMinutes: Int): List<QueueToken> =
+        tokens.filter {
+            it.status == TokenStatus.WAITING && it.isBooking && it.earlyFromMillis != null && it.arrivedAtMillis == null &&
+                BookingSlots.phase(it, nowMillis, utcOffsetMinutes) == BookingSlots.Phase.UPCOMING
+        }.sortedBy { it.bookedFor }
 
     /**
      * Everyone waiting, in the order they'll really be served: numbers and today's bookings

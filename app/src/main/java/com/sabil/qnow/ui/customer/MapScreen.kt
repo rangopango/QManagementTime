@@ -218,8 +218,8 @@ private fun CategoryChips(selected: BusinessCategory?, onSelect: (BusinessCatego
             selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
         )
         FilterChip(selected == null, onClick = { onSelect(null) }, label = { Text("All") }, colors = chipColors, shape = CircleShape)
-        BusinessCategory.entries.filter { it.enabled }.forEach { c ->
-            FilterChip(selected == c, onClick = { onSelect(c) }, label = { Text(c.label) }, colors = chipColors, shape = CircleShape)
+        BusinessCategory.entries.filter { it.enabled && it.visible }.forEach { c ->
+            FilterChip(selected == c, onClick = { onSelect(c) }, label = { Text("${c.emoji} ${c.label}") }, colors = chipColors, shape = CircleShape)
         }
     }
 }

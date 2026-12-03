@@ -77,7 +77,8 @@ service cloud.firestore {
         && optionalShortString(d.get('loyaltyReward', null), 60)
         && optionalShortString(d.get('upiId', null), 60)
         && isShortString(d.name, 80) && d.name.size() > 0
-        && d.category in ['BARBER', 'SALON', 'PARLOUR', 'CAR_WASH', 'CLINIC', 'OTHER']
+        // HENNA, NAILS, BRIDAL, ARTISAN: prototype version 2.
+        && d.category in ['BARBER', 'SALON', 'PARLOUR', 'HENNA', 'NAILS', 'BRIDAL', 'ARTISAN', 'CAR_WASH', 'CLINIC', 'OTHER']
         && isShortString(d.address, 300)
         && d.lat is number && d.lat >= -90 && d.lat <= 90
         && d.lng is number && d.lng >= -180 && d.lng <= 180
@@ -258,8 +259,10 @@ service cloud.firestore {
             && onlyChanged(['status', 'completedAt'])
             && get(holderDoc(bizId, tokenId)).data.customerId == request.auth.uid)
           // A booked customer at the shop says "I'm here" (server time only), so they go next.
+          // Or "I can come earlier" (free from this moment, server time only).
           || (resource.data.status == 'WAITING' && resource.data.get('bookedFor', null) != null
-            && onlyChanged(['arrivedAt']) && data().arrivedAt == request.time
+            && ((onlyChanged(['arrivedAt']) && data().arrivedAt == request.time)
+                || (onlyChanged(['earlyFrom']) && data().earlyFrom == request.time))
             && get(holderDoc(bizId, tokenId)).data.customerId == request.auth.uid)
         );
         allow delete: if false;

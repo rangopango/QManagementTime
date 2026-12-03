@@ -2,6 +2,18 @@
 
 All notable changes to this project. Newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## [QNow 2.3.1] — 2026-12-03
+
+### Added
+- Look Studio: 📸 Selfie and Photos buttons side by side, so every phone shows both; Selfie opens QNow's own camera, always the front one
+- "Your booking here" on a shop's page: date, time, and ✅ confirmed or ⏳ waiting
+- 🙋 "I can come earlier": a booked customer tells the barber they're free now; the barber can call them in when a chair is free
+- Prototype version 2: henna / mehndi artists, manicure & pedicure, bridal & makeup, artisans
+
+### Changed
+- App download almost halved (87 MB → 48 MB)
+- Scissors on a shop only snip while it's open
+
 ## [QNow 2.3.0] — 2026-12-03
 
 Book ahead, both sides agree.

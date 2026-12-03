@@ -143,6 +143,8 @@ interface QueueRepository {
     suspend fun cancelToken(businessId: String, tokenId: String)
     /** A booked customer is at the shop ("I'm here"), set by the customer or the shop. */
     suspend fun checkIn(businessId: String, tokenId: String)
+    /** A booked customer can come earlier, from now: the shop may call them in when a chair is free. */
+    suspend fun comeEarly(businessId: String, tokenId: String)
     /** The shop says yes to a booking request. */
     suspend fun approveBooking(businessId: String, tokenId: String)
     /** The shop can't take a booking request; the customer is told kindly why. */
