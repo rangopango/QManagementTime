@@ -108,7 +108,7 @@ class AdsViewModel @Inject constructor(
  * and the view/tap totals to show sponsors. Only admin accounts can open it.
  */
 @Composable
-fun AdsScreen(onBack: () -> Unit, vm: AdsViewModel = hiltViewModel()) {
+fun AdsScreen(onBack: () -> Unit, header: Boolean = true, vm: AdsViewModel = hiltViewModel()) {
     val promos by vm.promos.collectAsStateWithLifecycle()
     val shops by vm.shops.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -120,7 +120,7 @@ fun AdsScreen(onBack: () -> Unit, vm: AdsViewModel = hiltViewModel()) {
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         LazyColumn(contentPadding = PaddingValues(bottom = Space.xxl)) {
-            item {
+            if (header) item {
                 Column(Modifier.fillMaxWidth().background(QNowTheme.extended.heroGradient).statusBarsPadding().padding(bottom = Space.lg)) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White) }
                     Text("Ads manager", style = MaterialTheme.typography.headlineSmall, color = Color.White, modifier = Modifier.padding(horizontal = Space.screen))

@@ -187,7 +187,7 @@ class FirestoreSupportRepository @Inject constructor(
             "message" to message.trim().take(2000),
             "status" to "OPEN",
             "appVersion" to com.sabil.qnow.BuildConfig.VERSION_NAME,
-            "device" to "Android {android.os.Build.VERSION.RELEASE} · {android.os.Build.MANUFACTURER} {android.os.Build.MODEL}".take(80),
+            "device" to "Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".take(80),
             "createdAt" to FieldValue.serverTimestamp(),
         )).await()
     }
@@ -202,6 +202,24 @@ class FirestoreSupportRepository @Inject constructor(
                 )
             }.sortedByDescending { it.createdAtMillis }
         }
+    }
+
+    override fun observeAll(): Flow<List<com.sabil.qnow.domain.repository.SupportTicket>> =
+        db.collection("supportTickets").orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING).limit(100).observe().map { snap ->
+            snap.documents.map {
+                com.sabil.qnow.domain.repository.SupportTicket(
+                    it.id, it.getString("category").orEmpty(), it.getString("message").orEmpty(),
+                    it.getString("status") ?: "OPEN", it.getTimestamp("createdAt")?.toDate()?.time ?: 0, it.getString("reply"),
+                    it.getString("appVersion").orEmpty(), it.getString("device").orEmpty(),
+                )
+            }
+        }
+
+    override suspend fun reply(id: String, text: String?, close: Boolean) {
+        db.collection("supportTickets").document(id).update(buildMap<String, Any?> {
+            if (!text.isNullOrBlank()) { put("reply", text.trim().take(1000)); put("repliedAt", FieldValue.serverTimestamp()) }
+            put("status", if (close) "CLOSED" else "ANSWERED")
+        }).await()
     }
 }
 
@@ -231,8 +249,8 @@ class FirestorePromoRepository @Inject constructor(
             .catch { emit(emptyList()) }
 
     /**
-     * A shop's offer always opens that shop. It's saved switched off; the QNow team checks it
-     * and switches it on (firestore.rules stop a shop from switching it on itself).
+     * A shop's offer always opens that shop. It goes live straight away; the QNow team sees every
+     * offer in its Team hub and can switch off anything rude or misleading.
      */
     override suspend fun saveMyOffer(id: String?, draft: com.sabil.qnow.domain.repository.OfferDraft) {
         val uid = myUid()
@@ -246,7 +264,7 @@ class FirestorePromoRepository @Inject constructor(
             "startsAt" to com.google.firebase.Timestamp(java.util.Date(now)),
             "endsAt" to com.google.firebase.Timestamp(java.util.Date(now + draft.days.coerceIn(1, 30) * 86_400_000L)),
             "sponsor" to draft.shopName.trim().take(60),
-            "active" to false,
+            "active" to true,
             "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
         )
         if (id == null) data += mapOf(

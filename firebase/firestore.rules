@@ -346,8 +346,14 @@ service cloud.firestore {
         && isShortString(data().appVersion, 20)
         && isShortString(data().device, 80)
         && data().createdAt == request.time;
-      allow read: if signedIn() && resource.data.uid == request.auth.uid;
-      allow update, delete: if false;
+      // The person who asked, and the QNow team (who answers in the app's Team hub).
+      allow read: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow update: if isAdmin()
+        && onlyChanged(['reply', 'repliedAt', 'status'])
+        && data().status in ['OPEN', 'ANSWERED', 'CLOSED']
+        && (!changed('reply') || isShortString(data().reply, 1000))
+        && (!changed('repliedAt') || data().repliedAt == request.time);
+      allow delete: if false;
     }
 
     // ---------- home banners (managed from the console) ----------
@@ -364,8 +370,8 @@ service cloud.firestore {
         && validAudience(data().get('audience', 'ALL'));
       allow delete: if isAdmin();
 
-      // A shop's own offer: it always opens that shop, runs at most 31 days, and is saved
-      // switched OFF. Only the QNow team can switch it on (above), so nothing goes live unchecked.
+      // A shop's own offer: it always opens that shop and runs at most 31 days. It goes live
+      // straight away; the QNow team sees every offer and can switch one off (above).
       function validShopOffer() {
         let d = request.resource.data;
         return isShortString(d.title, 60) && d.title.size() > 0
@@ -374,7 +380,7 @@ service cloud.firestore {
           && optionalShortString(d.get('sponsor', null), 60)
           && validAudience(d.audience)
           && d.endsAt is timestamp && d.endsAt <= request.time + duration.value(31, 'd')
-          && d.active == false;
+          && d.active is bool;
       }
       allow create: if signedIn() && exists(bizDoc(request.auth.uid))
         && data().keys().hasOnly(['title', 'subtitle', 'ctaLabel', 'audience', 'startsAt', 'endsAt', 'sponsor', 'active',

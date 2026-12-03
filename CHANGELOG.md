@@ -2,6 +2,15 @@
 
 All notable changes to this project. Newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## [QNow 2.5.1] — 2026-12-04
+
+### Added
+- QNow Team hub (team accounts): every shop offer with an on/off switch, customers' help requests with replies, ads and sponsored shops
+- Notifications on team phones for new help requests and new shop offers
+
+### Changed
+- Shop offers go live straight away (no waiting for approval)
+
 ## [QNow 2.5.0] — 2026-12-04
 
 One tap and done: built for barbers who don't read.

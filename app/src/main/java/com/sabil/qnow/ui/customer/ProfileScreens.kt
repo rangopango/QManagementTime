@@ -254,7 +254,7 @@ fun ProfileScreen(
                 item { SectionTitle("QNow team") }
                 item {
                     SettingsGroup {
-                        SettingRow(Icons.Rounded.Campaign, "Ads manager", "Targeted ads, sponsored shops, views and taps", onClick = onAds)
+                        SettingRow(Icons.Rounded.Campaign, "QNow Team", "Shop offers, help requests, ads and sponsored shops", onClick = onAds)
                     }
                 }
             }

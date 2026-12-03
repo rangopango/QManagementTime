@@ -159,7 +159,7 @@ fun CustomerApp(pendingToken: MutableStateFlow<TokenRoute?>, onSignOut: () -> Un
                 composable<HelpRoute> { HelpScreen(onBack = nav::popBackStack, onSupport = { nav.navigate(SupportRoute) }) }
                 composable<FamilyRoute> { FamilyScreen(onBack = nav::popBackStack) }
                 composable<SupportRoute> { SupportScreen(onBack = nav::popBackStack) }
-                composable<AdsRoute> { AdsScreen(onBack = nav::popBackStack) }
+                composable<AdsRoute> { TeamHubScreen(onBack = nav::popBackStack) }
                 composable<AiStyleRoute> { AiStyleScreen(onFindBarber = { nav.navigate(MapRoute) { launchSingleTop = true } }, onLiveMirror = { nav.navigate(LiveMirrorRoute) }) }
                 composable<LiveMirrorRoute> { LiveMirrorScreen(onClose = nav::popBackStack, onFindBarber = { nav.navigate(MapRoute) { launchSingleTop = true } }) }
             }

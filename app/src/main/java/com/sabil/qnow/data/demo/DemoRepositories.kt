@@ -277,6 +277,10 @@ class DemoSupportRepository @Inject constructor() : com.sabil.qnow.domain.reposi
         tickets.value = listOf(com.sabil.qnow.domain.repository.SupportTicket(UUID.randomUUID().toString(), category, message, "OPEN", System.currentTimeMillis(), null)) + tickets.value
     }
     override fun observeMine() = tickets
+    override fun observeAll() = tickets
+    override suspend fun reply(id: String, text: String?, close: Boolean) {
+        tickets.value = tickets.value.map { if (it.id == id) it.copy(reply = text ?: it.reply, status = if (close) "CLOSED" else "ANSWERED") else it }
+    }
 }
 
 @Singleton

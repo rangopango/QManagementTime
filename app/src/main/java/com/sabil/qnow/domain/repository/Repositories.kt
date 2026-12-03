@@ -178,12 +178,19 @@ interface ReviewRepository {
     suspend fun submitReview(businessId: String, tokenId: String, rating: Int, comment: String)
 }
 
-data class SupportTicket(val id: String, val category: String, val message: String, val status: String, val createdAtMillis: Long, val reply: String?)
+data class SupportTicket(
+    val id: String, val category: String, val message: String, val status: String, val createdAtMillis: Long, val reply: String?,
+    val appVersion: String = "", val device: String = "",
+)
 
-/** Customer helpline: requests go to the QNow team (readable in the Firebase console). */
+/** Customer helpline: requests go to the QNow team, who answer them in the Team hub. */
 interface SupportRepository {
     suspend fun submit(category: String, message: String)
     fun observeMine(): Flow<List<SupportTicket>>
+    /** QNow team only: every help request, newest first. */
+    fun observeAll(): Flow<List<SupportTicket>>
+    /** QNow team only: answer a request (the customer sees it in Help), or close it. */
+    suspend fun reply(id: String, text: String?, close: Boolean)
 }
 
 /** What the QNow team fills in to create or edit an ad. */

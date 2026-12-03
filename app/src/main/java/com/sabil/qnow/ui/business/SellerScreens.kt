@@ -373,7 +373,7 @@ fun OffersScreen(vm: OffersViewModel = hiltViewModel()) {
             item { SectionHeader("Home screen offers", Modifier.padding(horizontal = Space.screen)) }
             item {
                 Text(
-                    "Your offer appears as a banner for customers. Tapping it opens your shop. QNow checks each offer before it goes live.",
+                    "Your offer appears as a banner for customers. Tapping it opens your shop. It goes live straight away.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = Space.screen),
                 )
@@ -481,7 +481,7 @@ private fun OfferCard(p: Promo, onEdit: () -> Unit, onPause: () -> Unit, onDelet
                 when {
                     ended -> Pill("Ended", MaterialTheme.colorScheme.onSurfaceVariant)
                     p.active -> Pill("Live", QNowTheme.extended.open, live = true)
-                    else -> Pill("Waiting for QNow", QNowTheme.extended.onBreak)
+                    else -> Pill("Paused", QNowTheme.extended.onBreak)
                 }
             }
             if (p.subtitle.isNotBlank()) Text(p.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -539,7 +539,7 @@ fun OfferNudge(modifier: Modifier = Modifier, vm: OffersViewModel = hiltViewMode
                 } else {
                     Text("Your offer: ${current.title}", style = MaterialTheme.typography.titleMedium, color = Color(0xFF5D4037), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        if (current.active) "Live: customers can see it · ${current.views} views" else "Waiting for QNow to check it",
+                        if (current.active) "Live: customers can see it · ${current.views} views" else "Paused: tap + New to run it again",
                         style = MaterialTheme.typography.bodySmall, color = Color(0xFF5D4037),
                     )
                 }
@@ -575,7 +575,7 @@ internal fun OfferSheet(existing: Promo?, saving: Boolean, onDismiss: () -> Unit
         Column(Modifier.padding(horizontal = Space.screen).padding(bottom = Space.xl).navigationBarsPadding()) {
             Text(if (existing == null) "New offer" else "Edit offer", style = MaterialTheme.typography.headlineSmall)
             if (existing != null) {
-                Text("Saving sends it to QNow to check again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Saving puts it live again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(Space.md))
             // Clues: tap an idea to start from it, then change it however you like.
@@ -637,7 +637,7 @@ internal fun OfferSheet(existing: Promo?, saving: Boolean, onDismiss: () -> Unit
             }
             Spacer(Modifier.height(Space.xl))
             PrimaryButton(
-                "Send for checking", onClick = { onSave(title, subtitle, audience, days) },
+                "Publish offer", onClick = { onSave(title, subtitle, audience, days) },
                 icon = Icons.AutoMirrored.Rounded.Send, loading = saving, enabled = title.isNotBlank(), modifier = Modifier.fillMaxWidth(),
             )
         }
