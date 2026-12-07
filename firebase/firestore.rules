@@ -98,7 +98,8 @@ service cloud.firestore {
 
     // ---------- users (private to each person) ----------
     match /users/{uid} {
-      allow read: if isUser(uid);
+      // The QNow team can read profiles (phone control room); only the person can change them.
+      allow read: if isUser(uid) || isAdmin();
       allow create: if isUser(uid)
         && data().keys().hasOnly(['role', 'displayName', 'createdAt', 'fcmTokens'])
         && data().role in ['CUSTOMER', 'BUSINESS']
@@ -322,9 +323,9 @@ service cloud.firestore {
       }
     }
 
-    // ---------- business private details (owner only) ----------
+    // ---------- business private details (owner; the QNow team can read to contact shops) ----------
     match /businessPrivate/{bizId} {
-      allow read: if isUser(bizId);
+      allow read: if isUser(bizId) || isAdmin();
       allow create, update: if isUser(bizId)
         && data().keys().hasOnly(['ownerId', 'ownerName', 'phone', 'showPhonePublicly'])
         && data().ownerId == request.auth.uid
@@ -458,9 +459,9 @@ service cloud.firestore {
       }
     }
 
-    // Who is on the QNow team. Read your own entry only; written from the console / CLI.
+    // Who is on the QNow team. Team members can see the list; written only from the laptop / console.
     match /admins/{uid} {
-      allow read: if isUser(uid);
+      allow read: if isUser(uid) || isAdmin();
       allow write: if false;
     }
   }

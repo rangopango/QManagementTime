@@ -2,6 +2,20 @@
 
 All notable changes to this project. Newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## [QNow 2.6.0] — 2026-12-08
+
+Run QNow from your phone.
+
+### Added
+- QNow Team hub (team accounts): 📊 Overview with shops, customers, tokens, shop takings, bookings and no-shows, plus charts for each day and busy hours, top shops and Cash/UPI split
+- 🏪 Shops: every shop's status, rating, tokens and takings; tap to call the owner
+- 👥 Customers: everyone who joined, newest first
+- 🛡️ Team: who is on the QNow team
+- Period chips (today / 7 / 30 / 90 days), bots hide/show and refresh
+
+### Changed
+- Firestore rules: team accounts can read profiles, shop owner details and the team list (read-only)
+
 ## [QNow 2.5.1] — 2026-12-04
 
 ### Added

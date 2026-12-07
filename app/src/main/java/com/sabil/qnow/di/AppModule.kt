@@ -85,6 +85,10 @@ object DataSourceModule {
         if (mode.enabled) demo.get() else live.get()
 
     @Provides @Singleton
+    fun team(mode: DemoMode, live: Provider<com.sabil.qnow.data.team.FirestoreTeamRepository>, demo: Provider<com.sabil.qnow.data.demo.DemoTeamRepository>): com.sabil.qnow.domain.repository.TeamRepository =
+        if (mode.enabled) demo.get() else live.get()
+
+    @Provides @Singleton
     fun promos(mode: DemoMode, live: Provider<FirestorePromoRepository>, demo: Provider<DemoPromoRepository>): PromoRepository =
         if (mode.enabled) demo.get() else live.get()
 }

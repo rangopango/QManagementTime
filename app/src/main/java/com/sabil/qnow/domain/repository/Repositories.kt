@@ -183,6 +183,15 @@ data class SupportTicket(
     val appVersion: String = "", val device: String = "",
 )
 
+/** QNow team only: one-time reads for the phone control room (no live listeners, Spark-friendly). */
+interface TeamRepository {
+    suspend fun loadShops(): List<com.sabil.qnow.domain.team.TeamShop>
+    /** Every shop's tokens from `days` days ago onwards (one query per shop). */
+    suspend fun loadTokens(shops: List<com.sabil.qnow.domain.team.TeamShop>, days: Int): List<com.sabil.qnow.domain.team.TeamToken>
+    suspend fun loadPeople(): List<com.sabil.qnow.domain.team.TeamPerson>
+    suspend fun loadTeam(): List<com.sabil.qnow.domain.team.TeamMember>
+}
+
 /** Customer helpline: requests go to the QNow team, who answer them in the Team hub. */
 interface SupportRepository {
     suspend fun submit(category: String, message: String)

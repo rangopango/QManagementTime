@@ -24,7 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TextButton
@@ -75,7 +75,12 @@ class HelpDeskViewModel @Inject constructor(private val support: SupportReposito
  * sponsored shops for marketing.
  */
 @Composable
-fun TeamHubScreen(onBack: () -> Unit, ads: AdsViewModel = hiltViewModel(), help: HelpDeskViewModel = hiltViewModel()) {
+fun TeamHubScreen(
+    onBack: () -> Unit,
+    ads: AdsViewModel = hiltViewModel(),
+    help: HelpDeskViewModel = hiltViewModel(),
+    control: TeamControlViewModel = hiltViewModel(),
+) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val promos by ads.promos.collectAsStateWithLifecycle()
     val shops by ads.shops.collectAsStateWithLifecycle()
@@ -89,23 +94,32 @@ fun TeamHubScreen(onBack: () -> Unit, ads: AdsViewModel = hiltViewModel(), help:
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White) }
                 Column {
                     Text("QNow Team", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                    Text("Offers, help requests and marketing", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f))
+                    Text("Run QNow from your phone", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f))
                 }
             }
-            PrimaryTabRow(selectedTabIndex = tab, containerColor = Color.Transparent, contentColor = Color.White) {
-                Tab(tab == 0, onClick = { tab = 0 }, text = { Text("🏷️ Offers · ${shopOffers.size}") })
-                Tab(tab == 1, onClick = { tab = 1 }, text = {
+            PrimaryScrollableTabRow(selectedTabIndex = tab, containerColor = Color.Transparent, contentColor = Color.White, edgePadding = Space.sm) {
+                Tab(tab == 0, onClick = { tab = 0 }, text = { Text("📊 Overview") })
+                Tab(tab == 1, onClick = { tab = 1 }, text = { Text("🏪 Shops") })
+                Tab(tab == 2, onClick = { tab = 2 }, text = { Text("👥 Customers") })
+                Tab(tab == 3, onClick = { tab = 3 }, text = { Text("🛡️ Team") })
+                Tab(tab == 4, onClick = { tab = 4 }, text = { Text("🏷️ Offers · ${shopOffers.size}") })
+                Tab(tab == 5, onClick = { tab = 5 }, text = {
                     BadgedBox(badge = { if (open > 0) Badge(containerColor = Color(0xFFE53935)) { Text("$open", color = Color.White) } }) {
                         Text("💬 Help")
                     }
                 })
-                Tab(tab == 2, onClick = { tab = 2 }, text = { Text("📢 Ads") })
+                Tab(tab == 6, onClick = { tab = 6 }, text = { Text("📢 Ads") })
             }
         }
+        if (tab <= 2) TeamControlBar(control)
         Box(Modifier.weight(1f)) {
             when (tab) {
-                0 -> ShopOffersList(shopOffers, shopName = { id -> shops.firstOrNull { it.id == id }?.name }, onToggle = ads::setActive, onDelete = ads::delete)
-                1 -> HelpList(tickets, onReply = help::reply, onClose = help::close)
+                0 -> TeamOverviewTab(control)
+                1 -> TeamShopsTab(control)
+                2 -> TeamCustomersTab(control)
+                3 -> TeamMembersTab(control)
+                4 -> ShopOffersList(shopOffers, shopName = { id -> shops.firstOrNull { it.id == id }?.name }, onToggle = ads::setActive, onDelete = ads::delete)
+                5 -> HelpList(tickets, onReply = help::reply, onClose = help::close)
                 else -> AdsScreen(onBack = onBack, header = false, vm = ads)
             }
         }

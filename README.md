@@ -5,7 +5,7 @@
 <h3>Live queue management for barbers, salons and parlours.<br/>Built to grow into car washes, clinics and any business with a line.</h3>
 
 <p>
-  <a href="https://github.com/rangopango/QManagementTime/raw/main/downloads/QNow-2.5.1.apk"><img src="https://img.shields.io/badge/Download-QNow%202.5.1-5B3DF5?style=for-the-badge&logo=android&logoColor=white" alt="Download QNow 2.5.1" /></a>
+  <a href="https://github.com/rangopango/QManagementTime/raw/main/downloads/QNow-2.6.0.apk"><img src="https://img.shields.io/badge/Download-QNow%202.6.0-5B3DF5?style=for-the-badge&logo=android&logoColor=white" alt="Download QNow 2.6.0" /></a>
 </p>
 
 <p>
@@ -15,7 +15,7 @@
 <p><b>⭐ Like QNow? Tap the Star button at the top of this page. It helps more shops find it.</b></p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-2.5.1-5B3DF5" alt="Version 2.5.1" />
+  <img src="https://img.shields.io/badge/version-2.6.0-5B3DF5" alt="Version 2.6.0" />
   <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
@@ -182,7 +182,19 @@ firebase/            Firestore security rules and indexes
 The newest version is always first. Tap a version to see what changed and download it. Every older version stays here, so you can always go back.
 
 <details open>
-<summary><b>QNow 2.5.1</b> · latest · December 2026</summary>
+<summary><b>QNow 2.6.0</b> · latest · December 2026</summary>
+
+<br/>
+
+- **Run QNow from your phone**: the QNow Team hub now has 📊 Overview (shops, customers, tokens, shop takings, charts), 🏪 Shops (tap to call the owner), 👥 Customers and 🛡️ Team
+- **Today / 7 / 30 / 90 days**, bots hide/show, refresh
+
+**[⬇ Download QNow 2.6.0](https://github.com/rangopango/QManagementTime/raw/main/downloads/QNow-2.6.0.apk)** · Android 8.0+ · SHA-256 `1F8E1A7CF43FE8603698BFE1F023ED2CCE6518FF95CAA3FAB2EDA9A51520D540`
+
+</details>
+
+<details>
+<summary><b>QNow 2.5.1</b> · December 2026</summary>
 
 <br/>
 

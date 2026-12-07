@@ -27,6 +27,8 @@ firebase/public/config.js
 functions/node_modules/
 functions/lib/
 tools/bots/node_modules/
+# QNow Control (private team software, stays on the owner's laptop only)
+tools/control/
 
 # WhatsApp sender secrets
 tools/whatsapp/.dev.vars
